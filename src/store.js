@@ -7,11 +7,10 @@
 //     after a restart. Erased as soon as credentials are accepted;
 //   - `pause`: `{ failures, until }` after a broker closed the connection
 //     without answering: the next tries are spaced;
-//   - `stops`: the "Pause charging" presses that never left (broker
-//     unreachable), cable -> wall time of the press;
 //   - `meters`: the energy index of each cable, for the guard of
 //     src/meters.js.
-// Never a user name, a password nor a base topic. Only known keys of the
+// Never a user name, a password, a base topic nor a pause in progress (kept in
+// memory only, src/commands.js). Only known keys of the
 // expected shape are read back.
 // -----------------------------------------------------------------------------
 
@@ -136,12 +135,6 @@ export function normalizeMemory(raw, now) {
       failures: Number.isInteger(failures) && failures > 0 ? Math.min(failures, 1000) : 0,
       until: Number.isFinite(until) && until > now ? Math.min(until, now + longest) : 0,
     },
-    // A press dated in the future (clock moved, file edited) is not a date.
-    stops: Object.fromEntries(
-      entriesOf(own(raw, 'stops')).filter(
-        ([, at]) => Number.isFinite(at) && at <= now && now - at < TIMINGS.pauseKept,
-      ),
-    ),
     // The shape of `held` is checked by the guard itself.
     meters: Object.fromEntries(
       entriesOf(own(raw, 'meters'))
@@ -154,11 +147,10 @@ export function normalizeMemory(raw, now) {
   };
 }
 
-export const serializeMemory = ({ salt, refused, pause, stops, meters }) => ({
+export const serializeMemory = ({ salt, refused, pause, meters }) => ({
   salt,
   refused,
   pause: { failures: pause.failures, until: pause.until },
-  stops,
   meters,
 });
 

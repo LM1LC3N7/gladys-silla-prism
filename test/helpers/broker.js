@@ -35,6 +35,8 @@ export function broker({ mode = 'ok', refuseCode = 5, times = Infinity, auth } =
     connectLog: [],
     subs: [],
     received: [],
+    /** The pings are no longer answered. */
+    silent: false,
   };
   const modeFor = (n) => (n <= times ? mode : 'ok');
   const server = net.createServer((sock) => {
@@ -94,7 +96,7 @@ export function broker({ mode = 'ok', refuseCode = 5, times = Infinity, auth } =
         b.received.push({ topic: p.topic, payload: String(p.payload), retain: p.retain });
         b.onPublish?.(p.topic, String(p.payload));
       } else if (p.cmd === 'pingreq') {
-        send({ cmd: 'pingresp' });
+        if (!b.silent) send({ cmd: 'pingresp' });
       } else if (p.cmd === 'disconnect') {
         sock.end();
       }

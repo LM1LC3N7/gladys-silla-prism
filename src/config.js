@@ -77,8 +77,8 @@ export function parseBrokerUrl(raw) {
 
 /**
  * The base topics, separated by commas ("prism, garage/prism"), one per
- * wallbox; empty: the one a Prism ships with. A final (or first) `/` is
- * dropped. Never a wildcard (`+`, `#`), a control character nor a `$` topic:
+ * wallbox; empty: the one a Prism ships with. A final `/` is dropped; a first
+ * one is not (`/prism` and `prism` are two topics for MQTT). Never a wildcard (`+`, `#`), a control character nor a `$` topic:
  * they go into the subscriptions and the commands.
  * @returns {{ bases: string[] } | { error: string }}
  */
@@ -88,7 +88,7 @@ export function parseBaseTopics(raw) {
     ...new Set(
       text
         .split(',')
-        .map((part) => part.trim().replace(/^\/+|\/+$/g, ''))
+        .map((part) => part.trim().replace(/\/+$/, ''))
         .filter((part) => part !== ''),
     ),
   ];

@@ -21,8 +21,8 @@
         "fr": "Votre borne Silla Prism dans Gladys"
       },
       "description": {
-        "en": "You need your own MQTT broker (Mosquitto for example), and MQTT enabled on the Prism, in the Silla app, pointed at that broker. Then type the address of the broker below. Gladys reads the state of the charge, the power, the energy and the grid, and can always pause the charge. The mode and the charging current are only offered with the option below. The integration contacts only your broker. Never tested with a real wallbox. Unofficial, not affiliated with Silla Industries.",
-        "fr": "Il vous faut votre propre broker MQTT (Mosquitto par exemple), et le MQTT activé sur la Prism, dans l'application Silla, vers ce broker. Saisissez ensuite l'adresse du broker ci-dessous. Gladys lit l'état de la charge, la puissance, l'énergie et le réseau, et peut toujours mettre la charge en pause. Le mode et le courant de charge ne sont proposés qu'avec l'option plus bas. L'intégration ne contacte que votre broker. Jamais testé avec une vraie borne. Non officiel, sans lien avec Silla Industries."
+        "en": "You need your own MQTT broker (Mosquitto for example), and MQTT enabled on the Prism, in the Silla app, pointed at that broker. Then type the address of the broker below. Gladys reads the state of the charge, the power, the energy and the grid, and has a button that pauses the charge. The wallbox then stays paused, for the next charges too, until the solar or normal mode is chosen again. The mode and the charging current are only offered with the option below. The integration contacts only your broker. Never tested with a real wallbox. Unofficial, not affiliated with Silla Industries.",
+        "fr": "Il vous faut votre propre broker MQTT (Mosquitto par exemple), et le MQTT activé sur la Prism, dans l'application Silla, vers ce broker. Saisissez ensuite l'adresse du broker ci-dessous. Gladys lit l'état de la charge, la puissance, l'énergie et le réseau, et propose un bouton qui met la charge en pause. La borne reste ensuite en pause, pour les charges suivantes aussi, jusqu'à ce que le mode solaire ou normal soit choisi à nouveau. Le mode et le courant de charge ne sont proposés qu'avec l'option plus bas. L'intégration ne contacte que votre broker. Jamais testé avec une vraie borne. Non officiel, sans lien avec Silla Industries."
       },
       "links": [
         {
@@ -124,8 +124,8 @@
         "fr": "Commandes"
       },
       "description": {
-        "en": "\"Pause charging\" is always available. The mode (solar, normal) and the maximum current can start or speed up a charge: they are off by default. After turning them on, update the device in the Discovery tab.",
-        "fr": "« Mettre la charge en pause » est toujours disponible. Le mode (solaire, normal) et le courant maximal peuvent lancer ou accélérer une charge : ils sont désactivés par défaut. Après les avoir activés, mettez à jour l'appareil dans l'onglet Découverte."
+        "en": "\"Pause charging\" does not need the option below. The wallbox stays paused for the next charges too, until another mode is chosen (in the Silla app, on the wallbox, or here with the option). The mode (solar, normal) and the maximum current can start or speed up a charge: they are off by default. After turning them on, update the device in the Discovery tab.",
+        "fr": "« Mettre la charge en pause » ne demande pas l'option ci-dessous. La borne reste en pause pour les charges suivantes aussi, jusqu'au choix d'un autre mode (dans l'application Silla, sur la borne, ou ici avec l'option). Le mode (solaire, normal) et le courant maximal peuvent lancer ou accélérer une charge : ils sont désactivés par défaut. Après les avoir activés, mettez à jour l'appareil dans l'onglet Découverte."
       }
     },
     {

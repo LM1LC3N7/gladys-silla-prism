@@ -14,7 +14,10 @@ first tries. Unofficial, not affiliated with Silla Industries.
 
 1. **You need an MQTT broker** (Mosquitto for example) that both the wallbox and
    the machine of Gladys can reach. Protect it with a password: whoever can
-   publish on it can command the wallbox.
+   publish on it can command the wallbox. If your broker limits the rights of each
+   user, the one of Gladys must be able to read `prism/#` and to write to
+   `prism/+/command/#` (`prism`: your base topic). A forbidden write does not show:
+   the command stays "without confirmation".
 2. **Enable MQTT on the Prism**, in the Silla app (MQTT settings of the device),
    with the address of that broker. Note the **base topic** (`prism` by default).
 3. In Gladys, type the address of the broker and the base topic.
@@ -24,15 +27,15 @@ Quick check: `mosquitto_sub -h <broker> -t 'prism/1/state' -v` shows
 
 ## Settings
 
-| Setting                                 | Role                                                                                                                                                                         |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MQTT broker address                     | IP address or name (port 1883), or `mqtts://address:8883` in TLS.                                                                                                            |
-| User name, Password                     | Those of the broker, if it asks for them. The password is kept by Gladys in its database, never shown again, sent only to your broker. A password without a user is refused. |
-| Verify the TLS certificate              | On by default; turn off only for a self-signed certificate on your local network.                                                                                            |
-| Base topic                              | Exactly the one of the Silla app. Several wallboxes: a different topic for each, separated by commas (5 at most). Neither `+` nor `#`.                                       |
-| Allow the mode and the charging current | **Off by default.** See "Commands".                                                                                                                                          |
-| Highest current Gladys may ask for      | 16 A by default, 6 to 32 A. Stay within what your electrical installation and the wallbox were set up for.                                                                   |
-| Language of the feature names           | French or English.                                                                                                                                                           |
+| Setting                                 | Role                                                                                                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| MQTT broker address                     | IP address or name (port 1883), or `mqtts://address:8883` in TLS.                                                                                                                                |
+| User name, Password                     | Those of the broker, if it asks for them. The password is kept by Gladys in its database, never shown again, sent only to your broker. A password without a user is refused.                     |
+| Verify the TLS certificate              | On by default; turn off only for a self-signed certificate on your local network.                                                                                                                |
+| Base topic                              | Exactly the one of the Silla app. Several wallboxes: a different topic for each, separated by commas (5 at most). Neither `+` nor `#`. `/prism`, `Prism` and `prism` are three different topics. |
+| Allow the mode and the charging current | **Off by default.** See "Commands".                                                                                                                                                              |
+| Highest current Gladys may ask for      | 16 A by default, 6 to 32 A. Stay within what your electrical installation and the wallbox were set up for.                                                                                       |
+| Language of the feature names           | French or English.                                                                                                                                                                               |
 
 **Test the connection** connects to the broker with the saved settings, listens
 for 10 s and says how many wallboxes were found.
@@ -62,6 +65,7 @@ and a replaced wallbox that keeps the same topic keeps the device.
 | Error, Error code                         | yes / no, and `none` or the number. Silla only documents 0 (no error)                            |
 | Wallbox temperature                       | °C                                                                                               |
 | Grid, solar and house power               | W; grid positive when importing, negative when exporting. See below                              |
+| Pause request                             | text: where the last pause request stands, see "Commands"                                        |
 | Pause charging                            | button                                                                                           |
 | Choose the mode, Maximum charging current | only with the option                                                                             |
 
@@ -69,27 +73,49 @@ Without a meter, a Prism publishes 0 W for the grid, the solar or the house: tha
 is not a measurement. Each of these features therefore shows up only after a first
 value other than 0.
 
+If the wallbox announces a state Silla does not document, the charge status becomes
+`unknown`; the connector, the charging state and the vehicle keep their last value.
+
 ## Commands
 
 ### Pause charging
 
-This button is **always available**, even without the option. It puts the wallbox
-in its "pause" mode (as in the Silla app). **The wallbox then stays paused**, for
-the next charges too, until you put the solar or normal mode back: in the app, on
-the wallbox, or from Gladys with the option.
+This button does not need the option. It puts the wallbox in its "pause" mode (as in
+the Silla app). **The wallbox then stays paused, for the next charges too**, until you
+put the solar or normal mode back: in the app, on the wallbox, or from Gladys with the
+option.
 
-- The pause is confirmed when the wallbox announces its new mode. Without a
-  confirmation it is sent again after 5, 15 and 30 s, then the status asks you to
-  check the wallbox.
-- It is no longer sent again if another mode is chosen after it (a mode announced
-  less than 2 s after it was sent counts as an earlier one) or if the vehicle is
+- **Confirmation.** The pause succeeds only when the wallbox says so after the
+  request: its mode becomes "pause", or it answers the command. Otherwise, after about
+  3 s, it is an error for Gladys, and the integration keeps trying.
+- **Wallbox there, but no confirmation**: sent again after 5, 15 and 30 s, then given
+  up.
+- **Wallbox away from the broker** (its Wi-Fi is down, for example): sent again every
+  30 s, and about one second after its return.
+- **Broker unreachable**: a connection is tried every second, and the pause leaves
+  about one second after its return.
+- The request is kept for **10 minutes at most, in memory**: it is lost if the
+  integration restarts.
+- It is cancelled if you then choose the solar or normal mode in Gladys, if the
+  wallbox announces a change of mode (the same mode announced again does not count,
+  nor a mode announced less than 2 s after the pause was sent), or if the vehicle is
   unplugged.
-- Broker unreachable: Gladys shows an error, the request is kept for 10 minutes,
-  even if the integration restarts, and leaves as soon as the broker is back. It
-  then applies to the charge running at that moment.
 - It is refused in two cases: the broker settings are missing or not valid, or the
-  base topic of the wallbox was removed from the configuration. If the broker
-  refuses the password, it cannot leave either.
+  base topic of the wallbox was removed from the configuration. If the broker refuses
+  the password, it does not leave until you have corrected it.
+
+**Where to see the result.** In the status of the integration, and on the device, in
+"Pause request": `waiting` (not received by the broker yet), `sent` (sent, not
+confirmed), `done` (confirmed), `unconfirmed` (given up, never confirmed), `expired`
+(given up, never sent), `refused` (error of the wallbox), `cancelled`. Gladys itself
+says less:
+
+- dashboard, Gladys 5.3.4 or later: a message that the command failed and that the
+  device may be unreachable, the same for every cause, even if the pause will still be
+  tried;
+- dashboard, Gladys 5.1.0 to 5.3.3: no message;
+- scene or voice assistant: no message. To be told, create a scene triggered by
+  "Pause request".
 
 A pause is a remote command, not a safety device: in case of danger, cut the
 power of the wallbox.
@@ -104,11 +130,23 @@ in the Discovery tab.
   off" or "on" does not reach it.
 - The current is a whole number of amps, from 6 A to the limit you set; outside,
   nothing is sent. A decimal value is rounded down.
-- The wallbox must have published something since the connection. Otherwise the
-  command is refused: nothing proves that the wallbox is there.
-- A command is sent only once. Without an answer of the wallbox within 3 s, the
-  status says "sent, without confirmation": look at the mode shown before trying
-  again.
+- The wallbox must have published something since the connection, and within the last
+  10 minutes with a vehicle connected, or 1 hour without one. Otherwise the command
+  is refused: nothing proves that the wallbox is there. A wallbox idle for long, at
+  night for example, may therefore refuse a mode until its next publication.
+- The broker must answer first; if it does not within 1 s, nothing is sent.
+- A command is sent only once. Without an answer of the wallbox within about 3 s, it
+  is an error, "sent, without confirmation", even if the wallbox already showed that
+  mode: look at it before trying again.
+- A mode and a current asked for by the same group of actions of a scene both leave,
+  in order. Two modes at once: the second is refused.
+- Choosing the solar or normal mode cancels a pause that is waiting, even if that
+  mode cannot leave.
+- **What cannot be guaranteed**: when a command is not confirmed, the integration
+  throws away what has not left its machine. It cannot take back what the broker has
+  already received. A broker that froze just after the command, or a wallbox whose
+  Wi-Fi has just dropped, may still apply it when it comes back. After a "without
+  confirmation", check the wallbox, or ask for a pause.
 - The Silla app and the wallbox stay in charge: Gladys does not correct a setting
   made elsewhere.
 
@@ -121,8 +159,9 @@ A Prism only publishes a value when it **changes**, and the broker keeps the las
 one without its date. The integration takes that into account:
 
 - after a connection, the values kept by the broker are not sent to Gladys until
-  the wallbox publishes something. At its first publication they are considered
-  current and sent: a few seconds during a charge, sometimes longer at rest;
+  the wallbox publishes something. 5 s after its first publication, those it did not
+  replace are considered current and sent: a few seconds during a charge, sometimes
+  longer at rest;
 - with nothing received for 10 minutes with a vehicle connected, or 1 hour without
   one, the wallbox is shown "unreachable". An idle wallbox where nothing changes
   may be shown so wrongly: it is "local" again at its next publication;
@@ -140,15 +179,21 @@ right. After replacing the wallbox, press **Accept the held index** twice (at le
 
 - "Connected: 1 wallbox(es) out of 1 publishing": all is well.
 - "No wallbox has published anything recently": switched off, or nothing changed.
-- "nothing from a Silla Prism": check MQTT in the Silla app and the base topic.
-- "MQTT broker unreachable": tried again every 10 s, then every minute.
+- "nothing from a Silla Prism": check MQTT in the Silla app, the base topic, and the
+  access rights of the user on the broker.
+- "it refuses to let this user read the base topic": correct its access rights on the
+  broker.
+- "MQTT broker unreachable": tried again every 10 s, then every minute; every second
+  while a pause waits.
 - "The MQTT broker refused the connection": stopped, these credentials are not
   sent again by themselves. Correct them, or press "Test the connection".
 - "closed the connection twice without answering": tried again after 15 min, 1 h,
   6 h, then every 24 h. The test button tries at once.
 - "/data could not be read": only the total energy waits.
 
-The result of the last unconfirmed command stays in the status for an hour.
+The result of an unconfirmed command stays in the status for an hour, after the rest,
+even without a broker. With several wallboxes, "wallbox 2" is the second one in the
+list of base topics.
 
 ## Known limits
 

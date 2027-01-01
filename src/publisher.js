@@ -8,7 +8,9 @@
 // (publishChangedStates) and spaces the measurements of a same feature by
 // TIMINGS.measurementInterval. States and modes are never throttled, only
 // budgeted. A value that waited over TIMINGS.lateAfter (Gladys down) leaves
-// with the date it was received, so it starts no scene as if it were new.
+// with the date it was received, so it starts no scene as if it were new. Gladys
+// ignores that date on a text: a late text leaves only while it is still true
+// (`isCurrent`), and is dropped otherwise.
 // The budget and the spacing run on the monotonic clock: a wall clock set
 // back or forward never stops nor hurries them.
 // -----------------------------------------------------------------------------
@@ -22,12 +24,15 @@ export class StatePublisher {
     monotonic = () => performance.now(),
     timers = globalThis,
     budget = LIMITS.statesPerMinute,
+    isCurrent = () => true,
   }) {
     this.gladys = gladys;
     this.logger = logger;
     this.monotonic = monotonic;
     this.timers = timers;
     this.budget = budget;
+    /** featureId -> its last value is known to be the one of now */
+    this.isCurrent = isCurrent;
     /** featureId -> { value: { state | text, created_at? }, since (monotonic), at (wall) } */
     this.pending = new Map();
     /** featureId -> monotonic time of the last send */
@@ -121,11 +126,12 @@ export class StatePublisher {
         continue;
       }
       this.pending.delete(featureId);
+      const waited = now - entry.since > TIMINGS.lateAfter;
+      if (waited && entry.value.text !== undefined && !this.isCurrent(featureId)) {
+        continue;
+      }
       taken.set(featureId, entry);
-      const late =
-        entry.at !== undefined &&
-        entry.value.created_at === undefined &&
-        now - entry.since > TIMINGS.lateAfter;
+      const late = waited && entry.at !== undefined && entry.value.created_at === undefined;
       batch.push({
         device_feature_external_id: featureId,
         ...entry.value,

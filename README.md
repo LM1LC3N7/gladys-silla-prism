@@ -2,7 +2,8 @@
 
 [Gladys Assistant](https://gladysassistant.com) external integration for the
 **Silla Prism** EV wallbox, over the **MQTT broker of the user**: charge state,
-mode, power, current, energy, temperature, grid power, a **pause button**, and,
+mode, power, current, energy, temperature, grid power, a **pause button** (the
+wallbox then stays paused until another mode is chosen), and,
 with an option that is off by default, the mode and the maximum charging current.
 **Never tested with a real wallbox. Unofficial, not affiliated with Silla
 Industries.**
@@ -15,10 +16,10 @@ User documentation: [docs/en.md](docs/en.md) · [docs/fr.md](docs/fr.md).
 Gladys ⇄ SDK ⇄ src/handlers.js ⇄ src/app.js (PrismApp)
                                   ├─ src/mqtt.js       mqtt.js client over a guarded socket (packets bounded, reset)
                                   ├─ src/prism.js      topics, strict parser, devices, states (pure)
-                                  ├─ src/commands.js   the pause (kept, published again), the mode, the current
+                                  ├─ src/commands.js   the pause (kept 10 min in memory, sent again), the mode, the current
                                   ├─ src/meters.js     energy index behind src/guard.js, two-press acceptance
                                   ├─ src/identity.js   ids from the base topic, two-byte mark of refused credentials
-                                  ├─ src/store.js      /data: mark, pause, pauses not sent, meters (no secret)
+                                  ├─ src/store.js      /data: mark, pause of the connection, meters (no secret)
                                   └─ src/publisher.js  states within 250/min, measurements 10 s apart
 ```
 
@@ -26,6 +27,9 @@ Gladys ⇄ SDK ⇄ src/handlers.js ⇄ src/app.js (PrismApp)
 - **Writes** only `<base>/<port>/command/set_mode` (1, 2, 3) and
   `.../set_current_user` (6 to 32 A, bounded by the configuration), QoS 0, never
   retained, from a single place (`PrismApp.send`), which checks the option again.
+- **Confirms** a command only by what the wallbox says after it. A mode or a current
+  leaves only once the broker answered a ping, and a connection that holds one it did
+  not acknowledge is reset.
 - **Devices**: `ext:<selector>:prism:<12 hex of SHA-256 of the base topic>`, `-2`
   for the second cable of a DUO. Feature keys in `src/prism.js`, frozen.
 - **Freshness**: a retained value has no known age; it is sent only once the

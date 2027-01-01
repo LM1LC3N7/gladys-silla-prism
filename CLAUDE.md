@@ -35,7 +35,7 @@ pushing.
 index.js                          SDK wiring only (src/handlers.js, handlers before connect())
 src/handlers.js                   the SDK handlers -> PrismApp (also used by the tests)
 src/app.js                        broker connection, freshness, Discovery, status, send() (the only writer)
-src/commands.js                   pause, mode, current: confirmation, new tries, what is kept
+src/commands.js                   pause, mode, current: confirmation, new tries, what cancels a pause
 src/prism.js                      topics, strict parser, buildDevice, statesOf (pure)
 src/mqtt.js                       mqtt.js over a guarded socket (PacketGuard, reset), MQTT 5 maximumPacketSize
 src/publisher.js                  states within 250/min, measurements 10 s apart (monotonic clock)
@@ -78,9 +78,13 @@ test/                             node --test, SDK fake Gladys, fake broker, vir
 - **User-facing text** is bilingual (English and French): action messages,
   manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
 - **The pause is never held back**: not by the option, /data, a value not read, a
-  silent wallbox nor another command. Never a `switch` or a writable binary.
+  silent wallbox nor another command. Kept 10 minutes in memory (never in /data) until
+  the wallbox confirms it. Never a `switch` or a writable binary.
+- **No success without a word of the wallbox received after the command.** Anything
+  else is an error for Gladys, said in the status; a pause also on its device.
 - **Anything else is off by default** (`allow_commands`), bounded in
-  `PrismApp.send`, published once, never kept nor repeated. QoS 0 on purpose:
+  `PrismApp.send`, published once after a ping of the broker, never kept nor repeated;
+  the connection is reset if the broker does not acknowledge it. QoS 0 on purpose:
   mqtt.js publishes a QoS 1 message again after a reconnection.
 - **Freshness.** A retained value has no known age: it is held until the wallbox
   publishes live, and never confirms a command.

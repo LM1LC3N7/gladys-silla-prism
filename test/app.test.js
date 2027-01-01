@@ -43,9 +43,12 @@ test('a retained value makes the device but is not sent before the Prism speaks'
   assert.match(statusText(t.gladys), /No wallbox out of 1 has published anything recently/);
   assert.equal(t.gladys.fake.connectionStatus.connected, false);
   assert.equal(badge(t), 'unreachable');
-  // One value published now: as it publishes every change, the others are current.
+  // One value published now: as it publishes every change, the others are current,
+  // once it had the time to publish what changed while it was away.
   await says(t, { '1/volt': '235.0' });
-  await t.clock.advance(2 * SECOND);
+  await t.clock.advance(4 * SECOND);
+  assert.equal(t.gladys.fake.states.length, 1);
+  await t.clock.advance(3 * SECOND);
   assert.deepEqual(statesOf(t.gladys, F('status')), ['charging']);
   assert.deepEqual(statesOf(t.gladys, F('mode')), ['normal']);
   assert.deepEqual(statesOf(t.gladys, F('power')), [3650]);
@@ -61,7 +64,9 @@ test('a retained copy arriving after a live value never replaces it', async () =
   const t = await setup({ snapshot: {} });
   await says(t, { '1/state': '1' });
   await says(t, { '1/state': '3', '1/mode': '3' }, { retain: true });
-  await t.clock.advance(2 * SECOND);
+  await t.clock.advance(3 * SECOND);
+  assert.deepEqual(statesOf(t.gladys, F('mode')), [], 'it may publish another one');
+  await t.clock.advance(4 * SECOND);
   assert.deepEqual(statesOf(t.gladys, F('status')), ['idle']);
   assert.deepEqual(statesOf(t.gladys, F('mode')), ['pause'], 'the others still count');
 });
@@ -96,7 +101,7 @@ test('0 W of a meter that does not exist is not a measurement; proven, it is', a
     snapshot: { ...SNAPSHOT, 'energy_data/power_grid': '0' },
     live: true,
   });
-  await u.clock.advance(5 * SECOND);
+  await u.clock.advance(7 * SECOND);
   assert.deepEqual(statesOf(u.gladys, F('solar-power')), [0]);
   assert.ok(!discovered(u)[0].features.some((f) => f.external_id.endsWith('grid-power')));
 });
@@ -143,7 +148,7 @@ test('silence: 10 min with a vehicle, 1 h without, then unreachable and back', a
 
 test('the broker lost: unreachable, and nothing of before counts after it', async () => {
   const t = await setup({ live: true });
-  await t.clock.advance(5 * SECOND);
+  await t.clock.advance(7 * SECOND);
   t.mqtt.last.close();
   await settle();
   assert.equal(badge(t), 'unreachable');
@@ -153,7 +158,7 @@ test('the broker lost: unreachable, and nothing of before counts after it', asyn
   await t.clock.advance(20 * SECOND);
   assert.equal(t.gladys.fake.states.length, count, 'not proven yet');
   await says(t, { '1/volt': '230.0' });
-  await t.clock.advance(2 * SECOND);
+  await t.clock.advance(7 * SECOND);
   assert.equal(statesOf(t.gladys, F('status')).at(-1), 'idle');
   assert.deepEqual(statesOf(t.gladys, F('power')), [3650], 'the old power is not sent again');
 });
@@ -166,7 +171,7 @@ test('the broker lost: a copy kept by the broker counts again after a live value
   await settle();
   await openBroker(t, { snapshot: { '1/state': '1' } });
   await says(t, { '1/volt': '230.0' });
-  await t.clock.advance(2 * SECOND);
+  await t.clock.advance(7 * SECOND);
   assert.deepEqual(statesOf(t.gladys, F('status')), ['charging', 'idle']);
 });
 
@@ -184,6 +189,13 @@ test('a device created later gets the current values, dated; none of a silent wa
   await u.gladys.fake.deviceCreated(discovered(u)[0]);
   await u.clock.advance(5 * SECOND);
   assert.equal(u.gladys.fake.states.length, 0);
+  // It did speak, but has gone silent since: what it said then is out of date.
+  const v = await setup({ devices: [], live: true });
+  await says(v, { '1/volt': '235.0', '1/mode': '2' });
+  await v.clock.advance(2 * HOUR);
+  await v.gladys.fake.deviceCreated(discovered(v)[0]);
+  await v.clock.advance(5 * SECOND);
+  assert.equal(v.gladys.fake.states.length, 0);
 });
 
 test('a created device never loses a feature when the option is turned off', async () => {
@@ -445,4 +457,151 @@ test('a wall clock set back or forward changes neither the silence nor the index
   await clock.advance(MINUTE);
   assert.equal(badge(t), 'local');
   assert.deepEqual(statesOf(t.gladys, F('energy-index')), [719.8], 'a jump, whatever the date');
+});
+
+test('a wallbox back after days: what it publishes replaces what the broker kept, nothing in between', async () => {
+  const t = await setup();
+  await says(t, { '0/info/temperature/core': '20' });
+  await t.clock.advance(3 * SECOND);
+  await says(t, { '1/state': '1', '1/w': '0' });
+  await t.clock.advance(10 * SECOND);
+  assert.deepEqual(statesOf(t.gladys, F('status')), ['idle'], 'never "charging"');
+  assert.deepEqual(statesOf(t.gladys, F('power')), [0]);
+  assert.deepEqual(statesOf(t.gladys, F('mode')), ['normal'], 'what it did not publish');
+  // Gone before these 5 s: nothing is released.
+  const u = await setup({ live: true });
+  await u.clock.advance(2 * SECOND);
+  u.mqtt.last.close();
+  await openBroker(u);
+  await u.clock.advance(MINUTE);
+  assert.deepEqual(statesOf(u.gladys, F('status')), []);
+});
+
+test('a retained message being erased is no sign of life; each value published is', async () => {
+  const t = await setup();
+  await says(t, { '1/state': '', '1/volt': '' });
+  // The answer to a command of someone else, or its erasure.
+  await says(t, { 'commandresult/set_mode/success': '' });
+  await t.clock.advance(MINUTE);
+  assert.equal(badge(t), 'unreachable');
+  assert.equal(t.gladys.fake.states.length, 0);
+  // Silent for 10 min since the last value, not since the first.
+  const u = await setup({ live: true });
+  await u.clock.advance(8 * MINUTE);
+  await says(u, { '1/volt': '231.0' });
+  await u.clock.advance(8 * MINUTE);
+  assert.equal(badge(u), 'local');
+});
+
+test('two cables: each has its own values', async () => {
+  const t = await setup({ devices: [createdDevice(), createdDevice({ port: 2 })], live: true });
+  await says(t, { '2/state': '1', '2/mode': '1', '2/w': '0', '2/user_amp': '10' });
+  await t.clock.advance(7 * SECOND);
+  for (const [role, one, two] of [
+    ['status', 'charging', 'idle'],
+    ['mode', 'normal', 'solar'],
+    ['power', 3650, 0],
+    ['max-current', 16, 10],
+  ]) {
+    assert.deepEqual(statesOf(t.gladys, F(role)), [one], role);
+    assert.deepEqual(statesOf(t.gladys, F(role, 'prism', 2)), [two], role);
+  }
+});
+
+test('Gladys down, then the wallbox gone: no old text as new, the numbers with their date', async () => {
+  const t = await setup({ live: true });
+  await t.clock.advance(7 * SECOND);
+  const publish = t.gladys.publishChangedStates.bind(t.gladys);
+  t.gladys.publishChangedStates = async () => {
+    throw new Error('down');
+  };
+  await says(t, { '1/state': '2', '1/w': '0', '1/mode': '1' });
+  await t.clock.advance(5 * SECOND);
+  t.mqtt.last.close();
+  const count = t.gladys.fake.states.length;
+  await t.clock.advance(3 * HOUR);
+  t.gladys.publishChangedStates = publish;
+  await t.clock.advance(MINUTE);
+  const late = t.gladys.fake.states.slice(count);
+  assert.ok(late.length > 0 && late.every((s) => s.created_at !== undefined));
+  assert.ok(late.every((s) => s.text === undefined));
+  // Still there: its last text is the one of now.
+  const u = await setup({ live: true });
+  const again = u.gladys.publishChangedStates.bind(u.gladys);
+  u.gladys.publishChangedStates = async () => {
+    throw new Error('down');
+  };
+  await u.clock.advance(3 * MINUTE);
+  u.gladys.publishChangedStates = again;
+  await u.clock.advance(MINUTE);
+  assert.deepEqual(statesOf(u.gladys, F('status')), ['charging']);
+});
+
+test('a badge Gladys did not take is sent again', async () => {
+  const t = await setup({ live: true });
+  const publish = t.gladys.publishTransports.bind(t.gladys);
+  t.gladys.publishTransports = async () => {
+    throw new Error('down');
+  };
+  t.mqtt.last.close();
+  await settle();
+  assert.equal(badge(t), 'local');
+  t.gladys.publishTransports = publish;
+  await t.clock.advance(MINUTE);
+  assert.equal(badge(t), 'unreachable');
+});
+
+test('a broker that refuses the subscription: said, not "check the Silla app"', async () => {
+  const t = await setup({ open: false });
+  const client = t.mqtt.last;
+  client.subscribe = (topics, options, callback) => {
+    callback(Object.assign(new Error('Subscribe error: Not authorized'), { code: 135 }));
+  };
+  await openBroker(t, { snapshot: {} });
+  assert.match(statusText(t.gladys), /refuses to let this user read the base topic/);
+});
+
+test('refused credentials: the two bytes of the mark count', async () => {
+  const credentials = credentialsKey(normalizeConfig(CONFIG));
+  const mark = refusedMark(SALT, credentials);
+  for (const refused of [
+    [mark[0], mark[1] ^ 1],
+    [mark[0] ^ 1, mark[1]],
+  ]) {
+    const t = await setup({ store: saltedStore({ refused }), open: false });
+    assert.equal(t.mqtt.clients.length, 1);
+  }
+  const u = await setup({ store: saltedStore({ refused: mark }), open: false });
+  assert.equal(u.mqtt.clients.length, 0);
+});
+
+test('credentials refused while /data is unreadable: nothing is written over it', async () => {
+  const store = saltedStore();
+  store.load = async () => {
+    throw Object.assign(new Error('EIO'), { code: 'EIO' });
+  };
+  const t = await setup({ store, open: false });
+  t.mqtt.last.refuse(5);
+  await t.clock.advance(3 * MINUTE);
+  assert.equal(store.saves, 0);
+  assert.equal(t.mqtt.clients.length, 1, 'and not sent again');
+});
+
+test('what the broker kept is held again after each absence of the wallbox', async () => {
+  // Gone after its values were released, or before.
+  for (const [there, sent] of [
+    [7 * SECOND, ['normal']],
+    [2 * SECOND, []],
+  ]) {
+    const t = await setup({ live: true });
+    await t.clock.advance(there);
+    t.mqtt.last.close();
+    await t.clock.advance(5 * SECOND);
+    await openBroker(t, { snapshot: {}, live: true });
+    await says(t, { '1/mode': '1' }, { retain: true });
+    await t.clock.advance(3 * SECOND);
+    assert.deepEqual(statesOf(t.gladys, F('mode')), sent);
+    await t.clock.advance(4 * SECOND);
+    assert.deepEqual(statesOf(t.gladys, F('mode')), [...sent, 'solar']);
+  }
 });

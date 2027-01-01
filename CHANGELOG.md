@@ -17,10 +17,13 @@ the notes of the version's GitHub Release.
   mode, power, current, voltage, current offered to the vehicle, energy and
   duration of the session, total energy, error, temperature, grid, solar and
   house power. One device per cable, up to 5 wallboxes.
-- "Pause charging", always available: published again until the wallbox shows it
-  (3 more times at most), kept for 10 minutes while the broker is unreachable.
+- "Pause charging", without any option: an error for Gladys until the wallbox confirms
+  it, sent again meanwhile, kept in memory for 10 minutes at most while the broker or
+  the wallbox is away. "Pause request" says on the device where it stands. The wallbox
+  stays paused for the next charges too, until another mode is chosen.
 - Mode (solar, normal) and maximum charging current, behind an option that is off
-  by default, the current bounded by the configuration (6 to 32 A).
+  by default, the current bounded by the configuration (6 to 32 A). Sent once, only to
+  a broker that answers; without a confirmation of the wallbox, an error.
 - Values kept by the broker are sent only once the wallbox has published
   something itself; a silent wallbox is shown unreachable.
 - A total energy that drops or jumps is held back until it is accepted.

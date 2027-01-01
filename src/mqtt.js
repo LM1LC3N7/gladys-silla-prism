@@ -12,8 +12,9 @@
 //     connection is not even cut. A broker without MQTT 5 is used in 3.1.1
 //     (src/app.js says so in the status); the guard still applies;
 //   - `reset()`: a connection found dead is reset, what the kernel still holds
-//     being thrown away: a command never leaves minutes later, when the
-//     network comes back.
+//     being thrown away: a command never leaves this machine minutes later, when
+//     the network comes back. Closed for any other reason while `abortive` is
+//     set (a command the broker has not acknowledged): the same.
 // The client reconnects by itself while the broker is unreachable; a
 // refusal of the credentials stops it (src/app.js, no next try).
 // -----------------------------------------------------------------------------
@@ -121,13 +122,16 @@ function guardError(message) {
  */
 export function guardedStream(config, { onOpen } = {}) {
   const options = { host: config.host, port: config.port };
+  // Under TLS too, the TCP socket is ours: a TLS one cannot be reset.
+  const tcp = net.connect(options);
   const socket = config.tls
     ? tls.connect({
         ...options,
+        socket: tcp,
         rejectUnauthorized: config.verifyCertificate,
         ...(isIP(config.host) === 0 ? { servername: config.host } : {}),
       })
-    : net.connect(options);
+    : tcp;
   socket.once(config.tls ? 'secureConnect' : 'connect', () => onOpen?.());
   const guard = new PacketGuard();
   socket.pipe(guard);
@@ -143,7 +147,11 @@ export function guardedStream(config, { onOpen } = {}) {
       callback();
     },
     destroy(err, callback) {
-      socket.destroy();
+      if (stream.abortive) {
+        abort();
+      } else {
+        socket.destroy();
+      }
       guard.destroy();
       callback(err);
     },
@@ -155,15 +163,22 @@ export function guardedStream(config, { onOpen } = {}) {
   });
   guard.on('end', () => stream.push(null));
   guard.on('error', (err) => stream.destroy(err));
-  socket.on('error', (err) => stream.destroy(err));
+  tcp.on('error', (err) => stream.destroy(err));
+  if (socket !== tcp) {
+    socket.on('error', (err) => stream.destroy(err));
+  }
   socket.on('close', () => stream.destroy());
+  function abort() {
+    if (!tcp.connecting && !tcp.destroyed) {
+      tcp.resetAndDestroy();
+    }
+    tcp.destroy();
+    socket.destroy();
+  }
+  stream.abortive = false;
   /** Cut now, without delivering what was written and not yet received. */
   stream.reset = () => {
-    try {
-      socket.resetAndDestroy();
-    } catch {
-      socket.destroy();
-    }
+    stream.abortive = true;
     stream.destroy();
   };
   return stream;

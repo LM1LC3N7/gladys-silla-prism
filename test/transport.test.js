@@ -8,11 +8,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import net from 'node:net';
 import tls from 'node:tls';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
 import { PrismApp } from '../src/app.js';
 import { registerHandlers } from '../src/handlers.js';
-import { MAX_PACKET, connectBroker } from '../src/mqtt.js';
+import { MAX_PACKET, connectBroker, guardedStream } from '../src/mqtt.js';
 import { broker } from './helpers/broker.js';
 import { F, SELECTOR, createdDevice, memoryLogger, saltedStore } from './helpers/app.js';
 
@@ -25,6 +26,19 @@ async function waitFor(condition, what, ms = 5000) {
     await sleep(10);
   }
   throw new Error(`never: ${what}`);
+}
+
+/** Closes a server and what is still connected to it: a failed test never hangs. */
+function closing(server) {
+  const sockets = new Set();
+  server.on('connection', (sock) => {
+    sockets.add(sock);
+    sock.on('close', () => sockets.delete(sock));
+  });
+  return () => {
+    for (const sock of sockets) sock.destroy();
+    return new Promise((resolve) => server.close(resolve));
+  };
 }
 
 async function launch(t, { port, config = {}, devices = [] } = {}) {
@@ -146,9 +160,9 @@ test('transport: a broker that stops answering: the connection is reset, the pau
     end = err.code;
   });
   const pausing = a.app.setValue({ external_id: F('pause-charging') }, 1);
+  await waitFor(() => b.connects === 2 && b.received.length === 1, 'on a new connection', 2900);
+  b.publish('prism/1/mode', '3');
   await pausing;
-  assert.deepEqual(b.received, []);
-  await waitFor(() => b.connects === 2 && b.received.length === 1, 'on a new connection', 8000);
   first.sock.resume();
   await waitFor(() => end !== undefined || first.sock.destroyed, 'the old one is over');
   assert.equal(b.received.length, 1, 'the old connection delivered nothing');
@@ -220,7 +234,7 @@ test('transport: TLS with a self-signed certificate: nothing leaves unless allow
   });
   server.on('tlsClientError', () => {});
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  t.after(closing(server));
   const { port } = server.address();
   const config = { broker_url: `mqtts://127.0.0.1:${port}`, username: 'u', password: 'PW-1' };
   const a = await launch(t, { port, config });
@@ -231,4 +245,87 @@ test('transport: TLS with a self-signed certificate: nothing leaves unless allow
   const b = await launch(t, { port, config: { ...config, verify_certificate: false } });
   await waitFor(() => bytes > 0, 'not verified (the user chose it): the CONNECT leaves');
   b.app.stop();
+});
+
+/** A broker in TLS in front of `b`: what arrives, and how the connection ends. */
+async function tlsFront(t, b) {
+  const key = readFileSync(new URL('./fixtures/device.key', import.meta.url));
+  const cert = readFileSync(new URL('./fixtures/device.crt', import.meta.url));
+  const front = { ends: [] };
+  const server = tls.createServer({ key, cert }, (s) => {
+    const up = net.connect(b.port, '127.0.0.1');
+    s.pipe(up).pipe(s);
+    s.on('error', (err) => front.ends.push(err.code));
+    s.on('end', () => front.ends.push('FIN'));
+    up.on('error', () => {});
+    s.on('close', () => up.destroy());
+  });
+  server.on('tlsClientError', () => {});
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(closing(server));
+  front.port = server.address().port;
+  return front;
+}
+
+for (const secure of [false, true]) {
+  const over = secure ? 'TLS' : 'TCP';
+  test(`transport: a command the broker does not acknowledge is thrown away (${over})`, async (t) => {
+    const b = await started(t);
+    b.publish('prism/1/state', '2', { retain: true });
+    const front = secure ? await tlsFront(t, b) : { ends: [], port: b.port };
+    const a = await launch(t, {
+      port: front.port,
+      devices: [createdDevice()],
+      config: {
+        broker_url: `${secure ? 'mqtts' : 'mqtt'}://127.0.0.1:${front.port}`,
+        verify_certificate: false,
+        allow_commands: true,
+      },
+    });
+    await waitFor(() => b.subs.length > 0, 'subscribed');
+    b.publish('prism/1/mode', '3');
+    await waitFor(() => a.app.shown('bb4c8eb92b6e', 'mode') === 3, 'the wallbox is there');
+    const [first] = b.conns;
+    if (!secure) {
+      first.sock.on('error', (err) => front.ends.push(err.code));
+      first.sock.on('end', () => front.ends.push('FIN'));
+    }
+    // The broker stops answering the pings just after the command.
+    b.onPublish = () => {
+      b.silent = true;
+    };
+    await assert.rejects(a.app.setValue({ external_id: F('set-mode') }, 'solar'), /without/);
+    b.silent = false;
+    await waitFor(() => front.ends.length > 0, 'the connection is over');
+    assert.equal(front.ends[0], 'ECONNRESET', 'reset, not closed');
+    await waitFor(() => b.connects === 2, 'connected again');
+    await sleep(300);
+    assert.equal(b.received.length, 1, 'once');
+  });
+}
+
+test('transport: a stream closed by mqtt.js with such a command in it is reset too', async (t) => {
+  const ends = [];
+  const server = net.createServer((sock) => {
+    sock.on('error', (err) => ends.push(err.code));
+    sock.on('end', () => ends.push('FIN'));
+    sock.resume();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(closing(server));
+  for (const abortive of [true, false]) {
+    let opened = false;
+    const stream = guardedStream(
+      { host: '127.0.0.1', port: server.address().port },
+      { onOpen: () => (opened = true) },
+    );
+    stream.on('error', () => {});
+    await waitFor(() => opened, 'open');
+    stream.write('x');
+    await sleep(50);
+    stream.abortive = abortive;
+    stream.destroy();
+    await waitFor(() => ends.length > 0, 'over');
+    assert.equal(ends.pop(), abortive ? 'ECONNRESET' : 'FIN');
+  }
 });

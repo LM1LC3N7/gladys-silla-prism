@@ -12,12 +12,6 @@
     "to": "if (false) {"
   },
   {
-    "name": "values sent before the wallbox speaks",
-    "file": "src/app.js",
-    "from": "if (!entry || box.liveAt === undefined) {",
-    "to": "if (!entry) {"
-  },
-  {
     "name": "values of before the broken connection kept",
     "file": "src/app.js",
     "from": "      box.values.clear();\n",
@@ -40,24 +34,6 @@
     "file": "src/app.js",
     "from": "if (!role || value === 0 || box.metered?.has(role)) {",
     "to": "if (!role || box.metered?.has(role)) {"
-  },
-  {
-    "name": "retained command result counts",
-    "file": "src/app.js",
-    "from": "      if (live) {\n        this.commands.result(",
-    "to": "      if (true) {\n        this.commands.result("
-  },
-  {
-    "name": "refused credentials sent by a pause",
-    "file": "src/app.js",
-    "from": "      (this.credKey ?? credentialsKey(this.config)) === this.refusedKey ||\n",
-    "to": ""
-  },
-  {
-    "name": "no cooldown of the new connections",
-    "file": "src/app.js",
-    "from": "      now - this.wokenAt < TIMINGS.wakeCooldown ||\n",
-    "to": ""
   },
   {
     "name": "mode without the option at the last check",
@@ -120,12 +96,6 @@
     "to": "if (false) {"
   },
   {
-    "name": "command beside another one",
-    "file": "src/app.js",
-    "from": "    if (busy) {",
-    "to": "    if (false) {"
-  },
-  {
     "name": "command to a silent wallbox",
     "file": "src/app.js",
     "from": "if (!this.client?.connected || this.boxOf(platformId).box.liveAt === undefined) {",
@@ -142,12 +112,6 @@
     "file": "src/app.js",
     "from": "role === ROLE.PAUSE || (role === ROLE.SET_MODE && value === 'pause')",
     "to": "role === ROLE.PAUSE"
-  },
-  {
-    "name": "kept pause said done",
-    "file": "src/app.js",
-    "from": "if (outcome === OUTCOME.KEPT || outcome === OUTCOME.EXPIRED) {",
-    "to": "if (false) {"
   },
   {
     "name": "index not guarded",
@@ -198,138 +162,6 @@
     "to": "    this.timers.clearTimeout(this.memoryRetry);"
   },
   {
-    "name": "client ended after the commands at stop()",
-    "file": "src/app.js",
-    "from": "    this.endClient();\n    this.commands.stop();",
-    "to": "    this.commands.stop();\n    this.endClient();"
-  },
-  {
-    "name": "pause not published again",
-    "file": "src/commands.js",
-    "from": "if (pause.sends > TIMINGS.pauseRetry.length) {",
-    "to": "if (true) {"
-  },
-  {
-    "name": "pause published for ever",
-    "file": "src/commands.js",
-    "from": "if (pause.sends > TIMINGS.pauseRetry.length) {",
-    "to": "if (false) {"
-  },
-  {
-    "name": "dead connection not seen (pause)",
-    "file": "src/commands.js",
-    "from": "if (!this.link.heardSince(pause.sentAt)) {",
-    "to": "if (false) {"
-  },
-  {
-    "name": "dead connection not seen (mode)",
-    "file": "src/commands.js",
-    "from": "      if (!this.link.heardSince(sentAt)) {",
-    "to": "      if (false) {"
-  },
-  {
-    "name": "pause never expires",
-    "file": "src/commands.js",
-    "from": "        this.end(pause, OUTCOME.EXPIRED),",
-    "to": "        undefined,"
-  },
-  {
-    "name": "no connection asked",
-    "file": "src/commands.js",
-    "from": "      this.link.wake({ reset: false });\n",
-    "to": ""
-  },
-  {
-    "name": "pause not kept in /data",
-    "file": "src/commands.js",
-    "from": "      this.link.keep();\n      this.link.wake({ reset: false });",
-    "to": "      this.link.wake({ reset: false });"
-  },
-  {
-    "name": "sent pause left in /data",
-    "file": "src/commands.js",
-    "from": "    if (kept) {\n      this.link.keep();\n    }\n    return true;",
-    "to": "    return true;"
-  },
-  {
-    "name": "pause of the next connection",
-    "file": "src/commands.js",
-    "from": "      if (!pause.inFlight) {\n        this.publishPause(pause);",
-    "to": "      if (false) {\n        this.publishPause(pause);"
-  },
-  {
-    "name": "rewrite without a limit",
-    "file": "src/commands.js",
-    "from": "TIMINGS.pauseRewrite - (this.monotonic() - pause.firstSentAt)",
-    "to": "TIMINGS.pauseKept"
-  },
-  {
-    "name": "old press of /data resumed for 10 more minutes",
-    "file": "src/commands.js",
-    "from": "requestedAt: this.monotonic() - age, wallAt",
-    "to": "wallAt"
-  },
-  {
-    "name": "our earlier mode forgotten",
-    "file": "src/commands.js",
-    "from": "      pause.before = echo.value;\n",
-    "to": ""
-  },
-  {
-    "name": "our earlier mode ends the pause",
-    "file": "src/commands.js",
-    "from": "} else if (value === pause.before) {",
-    "to": "} else if (false) {"
-  },
-  {
-    "name": "crossing ends the pause",
-    "file": "src/commands.js",
-    "from": "      this.monotonic() - pause.sentAt >= TIMINGS.crossing",
-    "to": "      true"
-  },
-  {
-    "name": "pause fights a later choice",
-    "file": "src/commands.js",
-    "from": "(value === MODE.SOLAR || value === MODE.NORMAL) &&",
-    "to": "false &&"
-  },
-  {
-    "name": "pause follows the next vehicle",
-    "file": "src/commands.js",
-    "from": "if (field === 'state' && value === STATE.IDLE) {",
-    "to": "if (false) {"
-  },
-  {
-    "name": "error ends the pause",
-    "file": "src/commands.js",
-    "from": "          pause.refused = true;",
-    "to": "          this.end(pause, OUTCOME.REFUSED);"
-  },
-  {
-    "name": "already paused not seen at the answer",
-    "file": "src/commands.js",
-    "from": "if (this.pauses.get(id) === pause && this.alreadyPaused(pause)) {",
-    "to": "if (false) {"
-  },
-  {
-    "name": "pause waits behind the command",
-    "file": "src/commands.js",
-    "from": "    this.waiting.get(id)?.finish(OUTCOME.OVERTAKEN);\n",
-    "to": ""
-  },
-  {
-    "name": "success alone confirms the mode",
-    "file": "src/commands.js",
-    "from": "} else if (this.link.shown(id, wait.field) === wait.value) {",
-    "to": "} else {"
-  },
-  {
-    "name": "answer of another command",
-    "file": "src/commands.js",
-    "from": "if (wait?.command === command) {",
-    "to": "if (wait) {"
-  },
-  {
     "name": "empty text is 0",
     "file": "src/prism.js",
     "from": "if (!/^[+-]?\\d{1,12}(\\.\\d{1,9})?$/.test(trimmed)) {",
@@ -352,18 +184,6 @@
     "file": "src/prism.js",
     "from": "round(value / 1000, 2)",
     "to": "value"
-  },
-  {
-    "name": "old press kept",
-    "file": "src/store.js",
-    "from": "at <= now && now - at < TIMINGS.pauseKept",
-    "to": "at <= now"
-  },
-  {
-    "name": "press from the future",
-    "file": "src/store.js",
-    "from": "Number.isFinite(at) && at <= now &&",
-    "to": "Number.isFinite(at) &&"
   },
   {
     "name": "unreadable is empty",
@@ -412,5 +232,563 @@
     "file": "src/config.js",
     "from": "Math.min(CURRENT.max, Math.max(CURRENT.min, Math.floor(value)))",
     "to": "Math.floor(value)"
+  },
+  {
+    "name": "values kept by the broker released at once",
+    "file": "src/app.js",
+    "from": "|| !(entry.live || box.released)",
+    "to": ""
+  },
+  {
+    "name": "released again after an absence",
+    "file": "src/app.js",
+    "from": "      box.released = false;\n",
+    "to": ""
+  },
+  {
+    "name": "released after the wallbox left",
+    "file": "src/app.js",
+    "from": "      if (box.liveAt !== undefined) {\n        box.released = true;",
+    "to": "      if (true) {\n        box.released = true;"
+  },
+  {
+    "name": "live again only once",
+    "file": "src/app.js",
+    "from": "    box.liveAt = this.monotonic();\n    if (!back) {",
+    "to": "    box.liveAt ??= this.monotonic();\n    if (!back) {"
+  },
+  {
+    "name": "empty payload is a sign of life",
+    "file": "src/app.js",
+    "from": "    if (raw === '') {\n      // A retained message being erased, by anyone: no sign of the wallbox.\n      return;",
+    "to": "    if (raw === '') {\n      if (live) this.heard(box);\n      return;"
+  },
+  {
+    "name": "answer to anyone is a sign of life",
+    "file": "src/app.js",
+    "from": "if (live && this.commands.expects(ids, info.command)) {",
+    "to": "if (live) {"
+  },
+  {
+    "name": "answer is no sign of life",
+    "file": "src/app.js",
+    "from": "        this.heard(info.box);\n",
+    "to": ""
+  },
+  {
+    "name": "value of the first cable read for the other",
+    "file": "src/app.js",
+    "from": ": target.box.values.get(`${target.port}:${field}`)?.value;",
+    "to": ": target.box.values.get(`1:${field}`)?.value;"
+  },
+  {
+    "name": "value given to the first cable",
+    "file": "src/app.js",
+    "from": "this.commands.value(portId(box.id, port), field, value, live);",
+    "to": "this.commands.value(portId(box.id, 1), field, value, live);"
+  },
+  {
+    "name": "hurry with refused credentials",
+    "file": "src/app.js",
+    "from": "    if (credentials === this.refusedKey) {\n      return;\n    }\n    const now",
+    "to": "    const now"
+  },
+  {
+    "name": "hurry without a pause",
+    "file": "src/app.js",
+    "from": "      this.client?.connected ||\n      !this.commands.wanted()\n",
+    "to": "      this.client?.connected\n"
+  },
+  {
+    "name": "hurry without a pace",
+    "file": "src/app.js",
+    "from": "? now - this.hurriedAt >= TIMINGS.hurryPeriod",
+    "to": "? true"
+  },
+  {
+    "name": "hung attempt never replaced",
+    "file": "src/app.js",
+    "from": ": now - this.attempt.at >= TIMINGS.hurryAttempt;",
+    "to": ": false;"
+  },
+  {
+    "name": "attempt in progress replaced at once",
+    "file": "src/app.js",
+    "from": ": now - this.attempt.at >= TIMINGS.hurryAttempt;",
+    "to": ": true;"
+  },
+  {
+    "name": "hurry not armed by a connection",
+    "file": "src/app.js",
+    "from": "    if (this.commands.wanted()) {\n      this.later('hurry'",
+    "to": "    if (false) {\n      this.later('hurry'"
+  },
+  {
+    "name": "unanswered counted while a pause waits",
+    "file": "src/app.js",
+    "from": "    if (!this.commands.wanted()) {\n      // Not counted",
+    "to": "    if (true) {\n      // Not counted"
+  },
+  {
+    "name": "dead connection closed, not reset",
+    "file": "src/app.js",
+    "from": "    this.endClient({ reset: true });\n    if (this.stopped",
+    "to": "    this.endClient();\n    if (this.stopped"
+  },
+  {
+    "name": "no cooldown after a cut",
+    "file": "src/app.js",
+    "from": "const wait = Math.max(0, this.cutAt + TIMINGS.wakeCooldown - this.monotonic());",
+    "to": "const wait = 0;"
+  },
+  {
+    "name": "command not marked as unacknowledged",
+    "file": "src/app.js",
+    "from": "    client.stream.abortive = risky;\n",
+    "to": ""
+  },
+  {
+    "name": "pause marked as unacknowledged",
+    "file": "src/app.js",
+    "from": "const risky = value !== MODE.PAUSE || command !== COMMAND.MODE;",
+    "to": "const risky = true;"
+  },
+  {
+    "name": "acknowledged command still marked",
+    "file": "src/app.js",
+    "from": "      client.stream.abortive = false;\n",
+    "to": ""
+  },
+  {
+    "name": "mode of before the lost connection forgotten",
+    "file": "src/app.js",
+    "from": "        box.last.set(key, value);\n",
+    "to": ""
+  },
+  {
+    "name": "notes not said without a broker",
+    "file": "src/app.js",
+    "from": "const message = this.currentNotes().reduce(withText, base);",
+    "to": "const message = connected ? this.currentNotes().reduce(withText, base) : base;"
+  },
+  {
+    "name": "notes for ever",
+    "file": "src/app.js",
+    "from": "if (now - note.at >= TIMINGS.noteFor) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "expired note still shown",
+    "file": "src/app.js",
+    "from": "    if (this.currentNotes().length < size) {",
+    "to": "    if (false) {"
+  },
+  {
+    "name": "one note for both commands",
+    "file": "src/app.js",
+    "from": "const key = `${platformId}:${kind}`;",
+    "to": "const key = platformId;"
+  },
+  {
+    "name": "unconfirmed mode is a success",
+    "file": "src/app.js",
+    "from": "    if (outcome !== OUTCOME.DONE) {\n      throw new Error(CMD.outcome(kind",
+    "to": "    if (false) {\n      throw new Error(CMD.outcome(kind"
+  },
+  {
+    "name": "unconfirmed pause is a success",
+    "file": "src/app.js",
+    "from": "    if (outcome !== OUTCOME.DONE) {\n      throw new Error(CMD.outcome('pause'",
+    "to": "    if (outcome === OUTCOME.KEPT) {\n      throw new Error(CMD.outcome('pause'"
+  },
+  {
+    "name": "mode does not cancel the pause",
+    "file": "src/app.js",
+    "from": "      this.commands.cancel(platformId);\n",
+    "to": ""
+  },
+  {
+    "name": "current cancels the pause",
+    "file": "src/app.js",
+    "from": "    if (kind === 'mode') {\n      // Chosen",
+    "to": "    if (true) {\n      // Chosen"
+  },
+  {
+    "name": "pause request not published again at a start",
+    "file": "src/app.js",
+    "from": "    this.commands.keepOnly((id) => Boolean(this.config.problem) || this.boxOf(id));\n    this.publishRequests();",
+    "to": "    this.commands.keepOnly((id) => Boolean(this.config.problem) || this.boxOf(id));"
+  },
+  {
+    "name": "pause of a removed wallbox kept",
+    "file": "src/app.js",
+    "from": "    this.commands.keepOnly((id) => Boolean(this.config.problem) || this.boxOf(id));\n",
+    "to": ""
+  },
+  {
+    "name": "interrupted pause left in progress",
+    "file": "src/app.js",
+    "from": "    this.endInterrupted();\n",
+    "to": ""
+  },
+  {
+    "name": "pause request dropped as out of date",
+    "file": "src/app.js",
+    "from": "      feature?.role === ROLE.PAUSE_REQUEST ||\n",
+    "to": ""
+  },
+  {
+    "name": "badge not sent again",
+    "file": "src/app.js",
+    "from": "          this.transports.delete(id);\n",
+    "to": ""
+  },
+  {
+    "name": "refused subscription not said",
+    "file": "src/app.js",
+    "from": "        this.unreadable = true;\n",
+    "to": ""
+  },
+  {
+    "name": "dead broker not cut before a mode",
+    "file": "src/commands.js",
+    "from": "      if (answer === 'dead') {\n        this.link.cut();\n      }\n      if (",
+    "to": "      if ("
+  },
+  {
+    "name": "unacknowledged mode not cut",
+    "file": "src/commands.js",
+    "from": "      if (!wait.delivered) {",
+    "to": "      if (false) {"
+  },
+  {
+    "name": "mode cut though acknowledged",
+    "file": "src/commands.js",
+    "from": "      if (!wait.delivered) {",
+    "to": "      if (true) {"
+  },
+  {
+    "name": "mode leaves after a later pause",
+    "file": "src/commands.js",
+    "from": "      if (!inProgress()) {\n        return;\n      }\n",
+    "to": ""
+  },
+  {
+    "name": "value of before the mode confirms it",
+    "file": "src/commands.js",
+    "from": "if (wait?.value === value && wait.sentAt !== undefined) {",
+    "to": "if (wait?.value === value) {"
+  },
+  {
+    "name": "dead connection of a pause not cut",
+    "file": "src/commands.js",
+    "from": "        pause.dead += 1;\n        this.link.cut();",
+    "to": "        pause.dead += 1;"
+  },
+  {
+    "name": "no patience for a slow broker",
+    "file": "src/commands.js",
+    "from": "TIMINGS.pong * 2 ** pause.dead",
+    "to": "TIMINGS.pong"
+  },
+  {
+    "name": "patience without a limit",
+    "file": "src/commands.js",
+    "from": "Math.min(TIMINGS.pong * 2 ** pause.dead, TIMINGS.pongMax)",
+    "to": "TIMINGS.pong * 2 ** pause.dead"
+  },
+  {
+    "name": "pause without a ping said sent",
+    "file": "src/commands.js",
+    "from": "      reached: false,",
+    "to": "      reached: true,"
+  },
+  {
+    "name": "silent wallbox given up",
+    "file": "src/commands.js",
+    "from": "      if (pause.signAt > pause.sentAt) {",
+    "to": "      if (true) {"
+  },
+  {
+    "name": "speaking wallbox never given up",
+    "file": "src/commands.js",
+    "from": "      if (pause.signAt > pause.sentAt) {",
+    "to": "      if (false) {"
+  },
+  {
+    "name": "silent wallbox at the quick pace",
+    "file": "src/commands.js",
+    "from": "pause.away ? TIMINGS.pauseAway : wait",
+    "to": "wait"
+  },
+  {
+    "name": "return of the wallbox not seen",
+    "file": "src/commands.js",
+    "from": "      if (!back) {\n        continue;",
+    "to": "      if (true) {\n        continue;"
+  },
+  {
+    "name": "first word is always a return",
+    "file": "src/commands.js",
+    "from": "!answer && since >= TIMINGS.crossing",
+    "to": "!answer"
+  },
+  {
+    "name": "same mode again cancels the pause",
+    "file": "src/commands.js",
+    "from": "const changed = pause.known !== undefined && mode !== pause.known;",
+    "to": "const changed = true;"
+  },
+  {
+    "name": "unknown mode is a change",
+    "file": "src/commands.js",
+    "from": "const changed = pause.known !== undefined && mode !== pause.known;",
+    "to": "const changed = mode !== pause.known;"
+  },
+  {
+    "name": "crossing ends the pause",
+    "file": "src/commands.js",
+    "from": "if (changed && this.monotonic() - (pause.sentAt ?? pause.at) >= TIMINGS.crossing) {",
+    "to": "if (changed) {"
+  },
+  {
+    "name": "crossing counted from the press",
+    "file": "src/commands.js",
+    "from": "(pause.sentAt ?? pause.at) >= TIMINGS.crossing",
+    "to": "pause.at >= TIMINGS.crossing"
+  },
+  {
+    "name": "pause fights a later choice",
+    "file": "src/commands.js",
+    "from": "if (changed && this.monotonic() - (pause.sentAt ?? pause.at) >= TIMINGS.crossing) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "pause shown at the press is a reference",
+    "file": "src/commands.js",
+    "from": "known: isChoice(mode) ? mode : undefined,",
+    "to": "known: mode,"
+  },
+  {
+    "name": "load balancing is a choice",
+    "file": "src/commands.js",
+    "from": "    if (!isChoice(mode)) {\n      return;\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "our earlier mode ends the pause",
+    "file": "src/commands.js",
+    "from": "    if (mode === pause.ours) {",
+    "to": "    if (false) {"
+  },
+  {
+    "name": "pause follows the next vehicle",
+    "file": "src/commands.js",
+    "from": "} else if (pause.vehicle || (pause.vehicle === undefined && pause.sentAt === undefined)) {",
+    "to": "} else if (false) {"
+  },
+  {
+    "name": "no vehicle at the press ends the pause",
+    "file": "src/commands.js",
+    "from": "} else if (pause.vehicle || (pause.vehicle === undefined && pause.sentAt === undefined)) {",
+    "to": "} else {"
+  },
+  {
+    "name": "first state read ends a pause already sent",
+    "file": "src/commands.js",
+    "from": "(pause.vehicle === undefined && pause.sentAt === undefined)",
+    "to": "pause.vehicle === undefined"
+  },
+  {
+    "name": "retained pause confirms",
+    "file": "src/commands.js",
+    "from": "      if (live) {\n        this.end(pause, OUTCOME.DONE);\n      }",
+    "to": "      this.end(pause, OUTCOME.DONE);"
+  },
+  {
+    "name": "success confirms whatever is shown",
+    "file": "src/commands.js",
+    "from": "(mode === MODE.PAUSE || (mode === undefined && alone))",
+    "to": "true"
+  },
+  {
+    "name": "success needs a known mode",
+    "file": "src/commands.js",
+    "from": "(mode === MODE.PAUSE || (mode === undefined && alone))",
+    "to": "mode === MODE.PAUSE"
+  },
+  {
+    "name": "success of our earlier mode confirms the pause",
+    "file": "src/commands.js",
+    "from": "} else if (!pause.before && ",
+    "to": "} else if ("
+  },
+  {
+    "name": "error of one cable given to the other",
+    "file": "src/commands.js",
+    "from": "} else if (!ok && alone) {",
+    "to": "} else if (!ok) {"
+  },
+  {
+    "name": "error not given",
+    "file": "src/commands.js",
+    "from": "} else if (!ok && alone) {",
+    "to": "} else if (false) {"
+  },
+  {
+    "name": "error of a pause not said",
+    "file": "src/commands.js",
+    "from": "        pause.refused ||= alone;\n",
+    "to": ""
+  },
+  {
+    "name": "pause leaves before the values kept",
+    "file": "src/commands.js",
+    "from": "if (pause.offline && (all || this.link.settled(pause.id))) {",
+    "to": "if (pause.offline) {"
+  },
+  {
+    "name": "pause waits for ever for the values kept",
+    "file": "src/commands.js",
+    "from": "() => release(true), TIMINGS.settle",
+    "to": "() => release(false), TIMINGS.settle"
+  },
+  {
+    "name": "broken connection without a new one",
+    "file": "src/commands.js",
+    "from": "    if (this.wanted()) {\n      this.link.hurry();\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "no connection asked at the press",
+    "file": "src/commands.js",
+    "from": "      this.timers.clearTimeout(pause.timer);\n      this.link.hurry();\n      return;",
+    "to": "      this.timers.clearTimeout(pause.timer);\n      return;"
+  },
+  {
+    "name": "pause never expires",
+    "file": "src/commands.js",
+    "from": "() => this.end(pause, pause.reached ? OUTCOME.UNCONFIRMED : OUTCOME.EXPIRED),",
+    "to": "() => {},"
+  },
+  {
+    "name": "pause sent said never sent",
+    "file": "src/commands.js",
+    "from": "pause.reached ? OUTCOME.UNCONFIRMED : OUTCOME.EXPIRED",
+    "to": "OUTCOME.EXPIRED"
+  },
+  {
+    "name": "first press left without an answer",
+    "file": "src/commands.js",
+    "from": "      old.resolve(pause.promise);\n",
+    "to": ""
+  },
+  {
+    "name": "pause without an expiry",
+    "file": "src/commands.js",
+    "from": "MODE.PAUSE, { expires })",
+    "to": "MODE.PAUSE, {})"
+  },
+  {
+    "name": "command in the kernel delivered later",
+    "file": "src/mqtt.js",
+    "from": "      tcp.resetAndDestroy();",
+    "to": "      (config.tls ? socket : tcp).destroy();"
+  },
+  {
+    "name": "closed normally with a command in it",
+    "file": "src/mqtt.js",
+    "from": "      if (stream.abortive) {",
+    "to": "      if (false) {"
+  },
+  {
+    "name": "late text of a wallbox gone",
+    "file": "src/publisher.js",
+    "from": "entry.value.text !== undefined && !this.isCurrent(featureId)",
+    "to": "false"
+  },
+  {
+    "name": "late text of a wallbox there dropped",
+    "file": "src/publisher.js",
+    "from": " && !this.isCurrent(featureId)",
+    "to": ""
+  },
+  {
+    "name": "old value over a newer one",
+    "file": "src/publisher.js",
+    "from": "        if (!this.pending.has(id)) {",
+    "to": "        if (true) {"
+  },
+  {
+    "name": "control character in the password",
+    "file": "src/config.js",
+    "from": " || CONTROL.test(password)",
+    "to": ""
+  },
+  {
+    "name": "second byte of the mark",
+    "file": "src/identity.js",
+    "from": " && a[1] === b[1]",
+    "to": ""
+  },
+  {
+    "name": "first slash dropped",
+    "file": "src/config.js",
+    "from": "replace(/\\/+$/, '')",
+    "to": "replace(/^\\/+|\\/+$/g, '')"
+  },
+  {
+    "name": "values sent before the wallbox speaks",
+    "file": "src/app.js",
+    "from": "if (!entry || box.liveAt === undefined || ",
+    "to": "if (!entry || "
+  },
+  {
+    "name": "retained command result counts",
+    "file": "src/app.js",
+    "from": "if (live && this.commands.expects(",
+    "to": "if (this.commands.expects("
+  },
+  {
+    "name": "command beside another one of its kind",
+    "file": "src/app.js",
+    "from": "if (this.commands.busy(platformId, kind)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "command refused beside any other",
+    "file": "src/commands.js",
+    "from": "return this.waiting.has(`${id}:${kind}`);",
+    "to": "return [...this.waiting.keys()].some((slot) => slot.startsWith(id));"
+  },
+  {
+    "name": "pause waits behind the mode",
+    "file": "src/commands.js",
+    "from": "    this.waiting.get(`${id}:mode`)?.finish(OUTCOME.OVERTAKEN);\n",
+    "to": ""
+  },
+  {
+    "name": "our earlier mode forgotten",
+    "file": "src/commands.js",
+    "from": "      pause.ours = echo.value;\n",
+    "to": ""
+  },
+  {
+    "name": "pause never published again",
+    "file": "src/commands.js",
+    "from": "    this.publishPause(pause);\n  }\n\n  /** Once Gladys",
+    "to": "  }\n\n  /** Once Gladys"
+  },
+  {
+    "name": "answer to another command",
+    "file": "src/commands.js",
+    "from": "sent(wait) && wait.command === command",
+    "to": "sent(wait)"
+  },
+  {
+    "name": "pause request not told",
+    "file": "src/app.js",
+    "from": "    this.requests.set(platformId, REQUEST[outcome]);\n",
+    "to": ""
   }
 ]

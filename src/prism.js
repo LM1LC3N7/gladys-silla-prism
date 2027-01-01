@@ -51,6 +51,7 @@ export const ROLE = {
   SOLAR_POWER: 'solar-power',
   HOUSE_POWER: 'house-power',
   PAUSE: 'pause-charging',
+  PAUSE_REQUEST: 'pause-request',
   SET_MODE: 'set-mode',
   SET_CURRENT: 'set-current',
 };
@@ -244,6 +245,7 @@ const DEFINITIONS = {
     has_feedback: false,
     keep_history: false,
   },
+  [R.PAUSE_REQUEST]: text,
   [R.SET_MODE]: {
     category: C.TEXT,
     type: T.TEXT.SELECT,
@@ -360,7 +362,9 @@ const round = (value, digits) => Math.round(value * 10 ** digits) / 10 ** digits
 /**
  * One value read -> [role, { state } | { text }] pairs. The texts are stable
  * English keys in both languages (scenes keep working). A state or a mode the
- * protocol does not document is "unknown": never the previous one.
+ * protocol does not document is "unknown": never the previous one. The connector,
+ * the charging state and the vehicle have no "unknown" in Gladys: they keep
+ * their last value then (said in the docs).
  * The energy index goes through the guard of src/meters.js before it is sent.
  */
 export function statesOf(field, value) {

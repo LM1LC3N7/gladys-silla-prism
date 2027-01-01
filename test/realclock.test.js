@@ -62,6 +62,9 @@ test('real clock: an unconfirmed pause is published after 0, 5, 15 and 30 s, no 
   const sends = spyOn(a.app, 'send', clock);
   const t0 = clock.monotonic();
   const run = command(a, 'pause-charging', 1);
+  // A wallbox that speaks, and does not pause (every 0.5 s, simulated).
+  const speaking = setInterval(() => a.mqtt.last.deliver('prism/1/volt', '231.0'), 25);
+  t.after(() => clearInterval(speaking));
   await within(run.promise);
   const answered = clock.monotonic() - t0;
   assert.ok(answered >= 3000 && answered < 4900, `answered in ${Math.round(answered)} ms`);

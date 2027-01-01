@@ -79,6 +79,11 @@ export const TIMINGS = {
   stateHeartbeat: 30 * MINUTE,
   /** A value that waited longer than this for Gladys is sent with its date. */
   lateAfter: MINUTE,
+  /**
+   * A wallbox speaks again: the values the broker kept for it are sent after this
+   * long only, those it publishes at its return replacing them.
+   */
+  releaseAfter: 5 * SECOND,
   /** A new wallbox or cable is published to Discovery after this pause. */
   discoveryDebounce: 2 * SECOND,
   /** Nothing from a Prism this long after the subscription: the status says so. */
@@ -114,15 +119,28 @@ export const TIMINGS = {
   pauseRetry: [5 * SECOND, 10 * SECOND, 15 * SECOND],
   /** After the last one, this long before giving up. */
   pauseLastCheck: 15 * SECOND,
-  /** A pause already published is published again after a broken connection within this only. */
-  pauseRewrite: MINUTE,
-  /** A pause that never left (broker unreachable) is kept this long. */
+  /** ...and this often while the wallbox stays silent. */
+  pauseAway: 30 * SECOND,
+  /** A pause not confirmed is kept this long, in memory. */
   pauseKept: 10 * MINUTE,
+  /** The broker must answer a ping within this, else the connection is dead... */
+  pong: SECOND,
+  /** ...a pause doubles it each time, up to this (slow broker). */
+  pongMax: 4 * SECOND,
+  /**
+   * The values kept by the broker (after a connection), or the rest of what a
+   * wallbox publishes at its return, are waited for this long before a pause.
+   */
+  settle: SECOND,
+  /** While a pause waits for a connection: a try this often... */
+  hurryPeriod: SECOND,
+  /** ...one without any answer being given up after this. */
+  hurryAttempt: 4 * SECOND,
   /** Another mode read this soon after the pause left was on its way before it. */
   crossing: 2 * SECOND,
   /** Our own mode command without an answer may still be applied this long. */
   commandEcho: 10 * SECOND,
-  /** A new connection asked by a command, at most this often. */
+  /** A dead connection cut by a mode or a current: the next ones at least this far apart. */
   wakeCooldown: 5 * SECOND,
   /** The broker drops a mode or current command it could not deliver by then (MQTT 5, seconds). */
   commandExpiry: 5,

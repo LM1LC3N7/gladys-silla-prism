@@ -11,7 +11,8 @@
 // say its age. So:
 //   - a retained value is held, not sent: it only makes the device;
 //   - a value published now proves that the wallbox is there; as it publishes
-//     every change, the values held are then its current ones: sent;
+//     every change, the values held are then its current ones: sent 5 s later,
+//     unless it published others meanwhile;
 //   - silent for too long (10 min with a vehicle, 1 h without), or the broker
 //     lost: unreachable, nothing more is sent before it publishes again. The
 //     values of before a broken connection are forgotten (the broker gives
@@ -23,7 +24,8 @@
 // Failures:
 //   - credentials refused by the broker: the client stops for good, marked in
 //     /data; other credentials or "Test the connection" try again;
-//   - broker unreachable: mqtt.js tries again every 10 s, then every minute;
+//   - broker unreachable: mqtt.js tries again every 10 s, then every minute; while
+//     a pause waits, `hurry` tries every second (never refused credentials);
 //   - a CONNECT with credentials closed or left unanswered twice in a row: not
 //     a clear refusal, tried again after 15 min, 1 h, 6 h then every 24 h;
 //   - messages bounded before they are read (src/mqtt.js);
@@ -45,11 +47,12 @@ import {
   DEVICE_TYPE,
   LIMITS,
   MODE,
+  PORTS,
   SETTABLE_MODES,
   STATE,
   TIMINGS,
 } from './constants.js';
-import { ACCEPT, CMD, T, TEST, age } from './i18n.js';
+import { ACCEPT, CMD, T, TEST, age, withText } from './i18n.js';
 import { parsePortId, portId, refusedMark, sameMark, wallboxId } from './identity.js';
 import { Meters } from './meters.js';
 import { connectBroker, errorReason, isProtocolRefusal, isRefusal } from './mqtt.js';
@@ -66,6 +69,21 @@ import {
 } from './prism.js';
 import { StatePublisher } from './publisher.js';
 import { fileStore, normalizeMemory, serializeMemory, unansweredWait } from './store.js';
+
+/** What the "pause request" of a device says (texts kept by the scenes: frozen). */
+const REQUEST = {
+  [OUTCOME.KEPT]: 'waiting',
+  [OUTCOME.SENT]: 'sent',
+  [OUTCOME.RETRIED]: 'sent',
+  [OUTCOME.DONE]: 'done',
+  [OUTCOME.UNCONFIRMED]: 'unconfirmed',
+  [OUTCOME.EXPIRED]: 'expired',
+  [OUTCOME.REFUSED]: 'refused',
+  [OUTCOME.OVERTAKEN]: 'cancelled',
+  [OUTCOME.DROPPED]: 'cancelled',
+};
+/** A request in progress when the integration stopped: it was in memory only. */
+const INTERRUPTED = { waiting: 'expired', sent: 'unconfirmed' };
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -122,33 +140,52 @@ export class PrismApp {
     this.unanswered = 0;
     this.failedAttempts = 0;
     this.wasConnected = false;
-    this.heardAt = -Infinity;
-    this.wokenAt = -Infinity;
+    /** The attempt to connect in progress, or the last one (monotonic). */
+    this.attempt = { at: -Infinity, over: true };
+    this.hurriedAt = -Infinity;
+    this.quickTries = false;
+    this.cutAt = -Infinity;
+    /** The pings of this connection, answered in order; `risky`: see `send`. */
+    this.pings = { sent: 0, answered: 0, risky: undefined };
+    this.probes = new Set();
+    this.unreadable = false;
     this.configTries = 0;
     this.setWallboxes([]);
     this.gladysFeatures = new Map();
     this.lastStatus = undefined;
     this.lastStatusArgs = undefined;
+    /** [connected, message] shown now, without the notes of the commands. */
+    this.shownStatus = undefined;
     this.publishedDevices = undefined;
     /** deviceId -> transport key last published */
     this.transports = new Map();
-    /** platform id -> { text, at (monotonic) }: the last command, for the status */
+    /** "<platform id>:<kind>" -> { text, at (monotonic), lasting }: the commands, for the status */
     this.notes = new Map();
+    /** platform id -> REQUEST: the last pause, for its device */
+    this.requests = new Map();
     this.timersById = {};
     this.warned = new Set();
     this.lastTest = undefined;
-    this.publisher = new StatePublisher({ gladys, logger, monotonic, timers });
+    this.publisher = new StatePublisher({
+      gladys,
+      logger,
+      monotonic,
+      timers,
+      isCurrent: (featureId) => this.isCurrent(featureId),
+    });
     this.meters = new Meters({ now, monotonic });
     this.commands = new Commands({
       monotonic,
-      now,
       timers,
       link: {
         send: (...args) => this.send(...args),
+        probe: (ms) => this.probeBroker(ms),
+        cut: () => this.cut(),
+        hurry: () => this.hurry(),
         shown: (id, field) => this.shown(id, field),
-        heardSince: (mono) => this.heardAt > mono,
-        wake: (options) => this.wake(options),
-        keep: () => this.saveMemory().catch(() => {}),
+        known: (id, field) => this.known(id, field),
+        settled: (id) => this.settled(id),
+        progress: (id, outcome) => this.pauseNoted(id, outcome),
         ended: (id, kind, outcome) => this.commandEnded(id, kind, outcome),
       },
     });
@@ -165,6 +202,10 @@ export class PrismApp {
         id: wallboxId(base),
         base,
         liveAt: undefined,
+        /** The values kept by the broker count as its current ones. */
+        released: false,
+        /** "<port>:<field>" -> mode and state read before the connection broke */
+        last: new Map(),
         /** "<port>:<field>" -> { value, live, at (wall) } */
         values: new Map(),
         ports: new Set(),
@@ -230,12 +271,11 @@ export class PrismApp {
   }
 
   adoptMemory(raw) {
-    const { fresh, stops, meters, ...memory } = normalizeMemory(raw, this.now());
+    const { fresh, meters, ...memory } = normalizeMemory(raw, this.now());
     this.memory = memory;
     const left = memory.pause.until - this.now();
     this.pauseDue = left > 0 ? this.monotonic() + left : 0;
     this.meters.load(meters);
-    this.commands.resume(stops);
     if (fresh || this.dirty) {
       this.saveMemory().catch(() => {});
     }
@@ -278,7 +318,6 @@ export class PrismApp {
         await this.store.save(
           serializeMemory({
             ...this.memory,
-            stops: this.commands.kept(),
             meters: this.meters.state(),
           }),
         );
@@ -365,6 +404,7 @@ export class PrismApp {
     }
     this.configTries = 0;
     await this.refreshDevices();
+    this.endInterrupted();
     const next = normalizeConfig(raw);
     if (this.started && connectionKey(next) === this.connKey) {
       this.applySoft(next, raw);
@@ -418,6 +458,8 @@ export class PrismApp {
     this.transports.clear();
     this.publisher.clear();
     this.refreshCreated();
+    this.commands.keepOnly((id) => Boolean(this.config.problem) || this.boxOf(id));
+    this.publishRequests();
     this.publisher.start();
     this.ticking = this.timers.setInterval(() => this.tick(), TIMINGS.tick);
     if (this.config.problem) {
@@ -449,7 +491,7 @@ export class PrismApp {
       return;
     }
     const wait = this.pauseDue - this.monotonic();
-    if (wait > 0 && this.hasCredentials()) {
+    if (wait > 0 && this.hasCredentials() && !this.commands.wanted()) {
       this.later('pause', wait, () => this.connectNow());
       await this.setStatus(false, T.unanswered(age(wait)));
       return;
@@ -468,6 +510,12 @@ export class PrismApp {
     if (this.dirty) {
       this.saveMemory().catch(() => {});
     }
+    // Those Gladys did not take; and the notes that are over.
+    this.publishAllTransports().catch(() => {});
+    const { size } = this.notes;
+    if (this.currentNotes().length < size) {
+      this.updateStatus().catch(() => {});
+    }
   }
 
   /** With a vehicle connected, a Prism publishes the session time about once a minute. */
@@ -480,28 +528,104 @@ export class PrismApp {
   }
 
   /**
-   * A command needs the broker: a new connection now, at most every 5 s.
-   * `reset`: the present one is dead, what it still holds is thrown away.
-   * Never with credentials the broker refused.
+   * A pause waits for a connection: one now, then a try every second until it is
+   * there, in place of the usual pace. An attempt without any answer is given up
+   * after TIMINGS.hurryAttempt. Never with credentials the broker refused.
    */
-  wake({ reset }) {
-    const now = this.monotonic();
+  hurry() {
+    this.timers.clearTimeout(this.timersById.hurry);
+    this.timersById.hurry = undefined;
     if (
       this.stopped ||
       !this.started ||
       this.config.problem ||
-      (this.credKey ?? credentialsKey(this.config)) === this.refusedKey ||
-      now - this.wokenAt < TIMINGS.wakeCooldown ||
-      (this.client?.connected && !reset)
+      this.client?.connected ||
+      !this.commands.wanted()
     ) {
       return;
     }
-    this.wokenAt = now;
-    this.timers.clearTimeout(this.timersById.pause);
-    this.timersById.pause = undefined;
-    this.credKey ??= credentialsKey(this.config);
-    this.endClient({ reset });
-    this.connectNow().catch((err) => this.logger.error(`Connection: ${err.message}`));
+    const credentials = credentialsKey(this.config);
+    if (credentials === this.refusedKey) {
+      return;
+    }
+    const now = this.monotonic();
+    const due = this.attempt.over
+      ? now - this.hurriedAt >= TIMINGS.hurryPeriod
+      : now - this.attempt.at >= TIMINGS.hurryAttempt;
+    if (!this.client || due) {
+      this.hurriedAt = now;
+      for (const name of ['pause', 'reconnect']) {
+        this.timers.clearTimeout(this.timersById[name]);
+        this.timersById[name] = undefined;
+      }
+      this.credKey = credentials;
+      this.endClient();
+      this.connectNow().catch((err) => this.logger.error(`Connection: ${err.message}`));
+      return;
+    }
+    this.later('hurry', TIMINGS.hurryPeriod, () => this.hurry());
+  }
+
+  /**
+   * The connection is dead, or holds a command said unconfirmed: reset at once,
+   * always; only the next one may wait (TIMINGS.wakeCooldown).
+   */
+  cut() {
+    this.endClient({ reset: true });
+    if (this.stopped || this.client) {
+      // A pause already asked for a new one.
+      return;
+    }
+    this.setStatus(false, T.lost);
+    const wait = Math.max(0, this.cutAt + TIMINGS.wakeCooldown - this.monotonic());
+    this.cutAt = this.monotonic() + wait;
+    this.later('reconnect', wait, () => this.connectNow());
+  }
+
+  /**
+   * Does the broker still answer? The PINGRESP to a PINGREQ sent now: 'ok', it
+   * has all that was written before; 'dead', none within `ms`; 'gone', the
+   * connection ended meanwhile. Nothing else counts: a broker may still send
+   * what it no longer receives.
+   */
+  probeBroker(ms) {
+    if (!this.client?.connected) {
+      return Promise.resolve('gone');
+    }
+    this.client.sendPing();
+    return new Promise((resolve) => {
+      const probe = {
+        ping: this.pings.sent,
+        end: (answer) => {
+          this.timers.clearTimeout(probe.timer);
+          this.probes.delete(probe);
+          resolve(answer);
+        },
+      };
+      probe.timer = this.timers.setTimeout(() => probe.end('dead'), ms);
+      this.probes.add(probe);
+    });
+  }
+
+  onPingAnswer(client) {
+    this.pings.answered += 1;
+    if (this.pings.answered >= this.pings.risky) {
+      this.pings.risky = undefined;
+      client.stream.abortive = false;
+    }
+    for (const probe of [...this.probes]) {
+      if (probe.ping <= this.pings.answered) {
+        probe.end('ok');
+      }
+    }
+  }
+
+  /** The connection is over, or another one starts. */
+  forgetPings() {
+    this.pings = { sent: 0, answered: 0, risky: undefined };
+    for (const probe of [...this.probes]) {
+      probe.end('gone');
+    }
   }
 
   async connectNow() {
@@ -515,6 +639,7 @@ export class PrismApp {
       onAttempt: () => {
         pending = undefined;
         opened = false;
+        this.attempt = { at: this.monotonic(), over: false };
       },
       onOpen: () => {
         opened = true;
@@ -522,24 +647,40 @@ export class PrismApp {
       },
     };
     let client;
+    this.attempt = { at: this.monotonic(), over: false };
+    this.forgetPings();
+    if (this.commands.wanted()) {
+      this.later('hurry', TIMINGS.hurryPeriod, () => this.hurry());
+    }
     try {
       client = this.connect(this.config, { protocolVersion: this.protocolVersion, ...hooks });
     } catch (err) {
       this.lastError = errorReason(err);
-      await this.setStatus(false, T.unreachable(this.lastError));
+      this.attempt.over = true;
+      await this.setStatus(false, T.unreachable(this.lastError, this.nextTry()));
       return;
     }
     this.client = client;
-    // Not waited for: a slow Gladys never holds a connection asked by a pause.
-    this.setStatus(false, T.connecting);
+    const quick = this.commands.wanted();
+    if (!quick || !this.quickTries) {
+      // Not waited for: a slow Gladys never holds a connection. Said at the first
+      // only of the quick tries of a pause.
+      this.setStatus(false, T.connecting);
+    }
+    this.quickTries = quick;
     const current = () => generation === this.generation && this.client === client;
     // The reconnection pace: 10 s, then 60 s after RECONNECT_SLOW_AFTER failed
     // attempts in a row (a wrong address, a broker down for the night).
     let fastPeriod = client.options?.reconnectPeriod;
     this.retryPeriod = fastPeriod ?? TIMINGS.reconnectPeriod;
+    client.on('packetsend', (packet) => {
+      if (packet?.cmd === 'pingreq' && current()) {
+        this.pings.sent += 1;
+      }
+    });
     client.on('packetreceive', (packet) => {
-      if (current()) {
-        this.heardAt = this.monotonic();
+      if (packet?.cmd === 'pingresp' && current()) {
+        this.onPingAnswer(client);
       }
       if (packet?.cmd === 'connack') {
         pending = undefined;
@@ -587,12 +728,13 @@ export class PrismApp {
         pending = 'no answer from the broker to the connection';
       }
       this.warnOnce(`broker:${reason}`, `MQTT broker: ${reason}`);
-      this.setStatus(false, T.unreachable(reason, age(this.retryPeriod)));
+      this.setStatus(false, T.unreachable(reason, this.nextTry()));
     });
     client.on('close', () => {
       if (!current()) {
         return;
       }
+      this.attempt.over = true;
       if (!this.wasConnected) {
         this.failedAttempts += 1;
         if (this.failedAttempts >= RECONNECT_SLOW_AFTER && client.options) {
@@ -611,10 +753,15 @@ export class PrismApp {
         this.connectionLost();
         this.setStatus(
           false,
-          this.lastError ? T.unreachable(this.lastError, age(this.retryPeriod)) : T.lost,
+          this.lastError ? T.unreachable(this.lastError, this.nextTry()) : T.lost,
         );
       }
     });
+  }
+
+  /** When the next connection is tried, for the status. */
+  nextTry() {
+    return age(this.commands.wanted() ? TIMINGS.hurryPeriod : this.retryPeriod);
   }
 
   /** The broker is gone: nothing read before is known to be current any more. */
@@ -622,8 +769,12 @@ export class PrismApp {
     this.wasConnected = false;
     this.timers.clearTimeout(this.timersById.noData);
     this.timersById.noData = undefined;
+    this.forgetPings();
     this.goOffline([...this.boxes.values()]);
     for (const box of this.boxes.values()) {
+      for (const [key, { value }] of box.values) {
+        box.last.set(key, value);
+      }
       box.values.clear();
     }
     this.commands.disconnected();
@@ -636,10 +787,14 @@ export class PrismApp {
    */
   async onUnanswered(reason) {
     this.lastError = reason;
-    this.unanswered += 1;
     this.warnOnce(`broker:${reason}`, `MQTT broker: ${reason}`);
+    if (!this.commands.wanted()) {
+      // Not counted while a pause waits (10 minutes at most): tried every
+      // second, never spaced.
+      this.unanswered += 1;
+    }
     if (!this.hasCredentials() || this.unanswered < 2) {
-      await this.setStatus(false, T.unreachable(reason, age(this.retryPeriod)));
+      await this.setStatus(false, T.unreachable(reason, this.nextTry()));
       return;
     }
     this.unanswered = 0;
@@ -699,6 +854,8 @@ export class PrismApp {
   /** Before a new start: timers, client and states waiting. */
   restart() {
     this.generation += 1;
+    // A pause that loses its connection here waits for the one of the new start.
+    this.started = false;
     this.clearTimers({ all: false });
     this.timers.clearInterval(this.ticking);
     this.publisher.stop();
@@ -714,7 +871,6 @@ export class PrismApp {
     this.timers.clearTimeout(this.memoryRetry);
     this.timers.clearInterval(this.ticking);
     this.publisher.stop();
-    // The client first: its end arms the timers of the pauses in progress.
     this.endClient();
     this.commands.stop();
     if (unsaved) {
@@ -722,15 +878,21 @@ export class PrismApp {
     }
   }
 
-  /** `remember: false`: a passing status, not the one sent again after a reconnection. */
-  async setStatus(connected, message, { force = false, remember = true } = {}) {
+  /**
+   * `remember: false`: a passing status, not the one sent again after a
+   * reconnection. The notes of the commands are added to every status: a pause
+   * that waits or was given up is said without a broker too.
+   */
+  async setStatus(connected, base, { force = false, remember = true } = {}) {
+    this.shownStatus = [connected, base];
+    const message = this.currentNotes().reduce(withText, base);
     const key = JSON.stringify([connected, message ?? null]);
     if (!force && key === this.lastStatus) {
       return;
     }
     this.lastStatus = key;
     if (remember) {
-      this.lastStatusArgs = [connected, message];
+      this.lastStatusArgs = [connected, base];
     }
     await this.gladys
       .setConnectionStatus(connected, message)
@@ -751,12 +913,18 @@ export class PrismApp {
     );
     this.wasConnected = true;
     // A clean session: subscribe again; the broker sends the retained values.
+    this.unreadable = false;
     this.client.subscribe([...this.topics.keys()], { qos: 0 }, (err) => {
       if (err) {
         this.logger.warn(`Subscription failed (${err.code ?? 'refused by the broker'})`);
       }
+      if (err?.code >= 128 && generation === this.generation) {
+        // The access rules of the broker, not the wallbox.
+        this.unreadable = true;
+        this.updateStatus().catch(() => {});
+      }
     });
-    // At once after the subscription, so that their effect is seen.
+    // After the subscription: what the broker kept is read first.
     this.commands.connected();
     this.later('noData', TIMINGS.noDataAfter, () => this.updateStatus());
     await this.updateStatus();
@@ -768,19 +936,24 @@ export class PrismApp {
 
   /** The status from what is known now. */
   async updateStatus() {
-    if (this.config.problem) {
+    if (this.started && this.config.problem) {
       return this.setStatus(false, T.problem(this.config.problem));
     }
     if (!this.client?.connected) {
-      return undefined;
+      // The same status, with the notes of now.
+      const remember =
+        this.shownStatus === undefined || this.shownStatus[1] === this.lastStatusArgs?.[1];
+      return this.shownStatus && this.setStatus(...this.shownStatus, { remember });
     }
     const seen = [...this.boxes.values()].filter((box) => box.values.size > 0);
     const notes = {
       protocol3: this.protocolVersion !== 5,
       dataUnread: !this.memory,
       held: this.meters.held(),
-      commands: this.currentNotes(),
     };
+    if (seen.length === 0 && this.unreadable) {
+      return this.setStatus(false, T.unreadable(notes));
+    }
     if (seen.length === 0) {
       return this.setStatus(
         false,
@@ -796,9 +969,12 @@ export class PrismApp {
 
   currentNotes() {
     const now = this.monotonic();
-    return [...this.notes.values()]
-      .filter((note) => now - note.at < TIMINGS.noteFor)
-      .map((note) => note.text);
+    for (const [key, note] of this.notes) {
+      if (now - note.at >= TIMINGS.noteFor) {
+        this.notes.delete(key);
+      }
+    }
+    return [...this.notes.values()].map((note) => note.text);
   }
 
   // --- Messages --------------------------------------------------------------------
@@ -814,13 +990,13 @@ export class PrismApp {
     }
     const live = packet?.retain !== true;
     if (info.command) {
-      // A retained result is the answer to an old command.
-      if (live) {
-        this.commands.result(
-          [portId(info.box.id, 1), portId(info.box.id, 2)],
-          info.command,
-          info.ok,
-        );
+      // A retained result is the answer to an old command; without a command of
+      // ours in progress, it is not for us (or a retained one being erased).
+      const ids = PORTS.map((number) => portId(info.box.id, number));
+      if (live && this.commands.expects(ids, info.command)) {
+        this.heard(info.box);
+        this.commands.sign(ids, { answer: true });
+        this.commands.result(ids, info.command, info.ok);
       }
       return;
     }
@@ -828,7 +1004,7 @@ export class PrismApp {
     const [field] = spec;
     const raw = payloadText(payload);
     if (raw === '') {
-      // A retained message being cleared.
+      // A retained message being erased, by anyone: no sign of the wallbox.
       return;
     }
     const value = raw === undefined ? undefined : parseNumber(raw, spec);
@@ -856,22 +1032,32 @@ export class PrismApp {
     if (this.proveMeter(box, field, value)) {
       this.scheduleRebuild();
     }
-    if (!live) {
-      if (box.liveAt !== undefined) {
-        this.publishField(box, port, field);
-      }
+    if (live) {
+      this.heard(box);
+      this.commands.sign(PORTS.map((number) => portId(box.id, number)));
+    }
+    this.publishField(box, port, field);
+    this.commands.value(portId(box.id, port), field, value, live);
+  }
+
+  /**
+   * The wallbox is there. At its return, what the broker kept for it is held a
+   * little longer: it is about to publish what changed meanwhile.
+   */
+  heard(box) {
+    const back = box.liveAt === undefined;
+    box.liveAt = this.monotonic();
+    if (!back) {
       return;
     }
-    if (box.liveAt === undefined) {
-      box.liveAt = this.monotonic();
-      this.publishBox(box);
-      this.updateStatus().catch(() => {});
-      this.publishAllTransports().catch(() => {});
-    } else {
-      box.liveAt = this.monotonic();
-      this.publishField(box, port, field);
-    }
-    this.commands.value(portId(box.id, port), field, value);
+    this.later(`release:${box.id}`, TIMINGS.releaseAfter, () => {
+      if (box.liveAt !== undefined) {
+        box.released = true;
+        this.publishBox(box);
+      }
+    });
+    this.updateStatus().catch(() => {});
+    this.publishAllTransports().catch(() => {});
   }
 
   /** A METERED value other than 0: the wallbox has that meter. */
@@ -889,6 +1075,7 @@ export class PrismApp {
     const gone = boxes.filter((box) => box.liveAt !== undefined);
     for (const box of gone) {
       box.liveAt = undefined;
+      box.released = false;
     }
     if (gone.length > 0) {
       this.updateStatus().catch(() => {});
@@ -896,17 +1083,29 @@ export class PrismApp {
     }
   }
 
+  /** The values the broker kept (those published live already left). */
   publishBox(box) {
-    for (const key of box.values.keys()) {
-      const [port, field] = key.split(':');
-      this.publishField(box, Number(port), field);
+    for (const [key, entry] of box.values) {
+      if (!entry.live) {
+        const [port, field] = key.split(':');
+        this.publishField(box, Number(port), field);
+      }
     }
+  }
+
+  /** The texts of a wallbox that is gone are out of date; the pause request is ours. */
+  isCurrent(featureId) {
+    const feature = parseFeatureId(this.gladys, featureId);
+    return (
+      feature?.role === ROLE.PAUSE_REQUEST ||
+      (feature && this.boxOf(feature.platformId)?.box.liveAt !== undefined)
+    );
   }
 
   /** One value of a wallbox known to be there, to the features the user created. */
   publishField(box, port, field, { dated = false, only } = {}) {
     const entry = box.values.get(`${port}:${field}`);
-    if (!entry || box.liveAt === undefined) {
+    if (!entry || box.liveAt === undefined || !(entry.live || box.released)) {
       return;
     }
     const id = portId(box.id, port);
@@ -972,6 +1171,19 @@ export class PrismApp {
       : target.box.values.get(`${target.port}:${field}`)?.value;
   }
 
+  /** The last mode or state, whatever its age, the connection lost included. */
+  known(platformId, field) {
+    const target = this.boxOf(platformId);
+    const key = `${target?.port}:${field}`;
+    return target?.box.values.get(key)?.value ?? target?.box.last.get(key);
+  }
+
+  /** The mode and the state of that cable were read on this connection. */
+  settled(platformId) {
+    const target = this.boxOf(platformId);
+    return ['mode', 'state'].every((field) => target?.box.values.has(`${target.port}:${field}`));
+  }
+
   /**
    * The ONLY place where something is published on the broker. Bounded here
    * whatever the caller: the pause always, a mode or a current only with the
@@ -1012,12 +1224,15 @@ export class PrismApp {
         }
       },
     );
-    // Its answer proves that the broker received what was written before it.
-    client.sendPing?.();
+    // Until the broker answers the next ping, a mode or a current is thrown away
+    // with the connection, whatever closes it. A pause is delivered if it can be.
+    const risky = value !== MODE.PAUSE || command !== COMMAND.MODE;
+    client.stream.abortive = risky;
+    this.pings.risky = risky ? this.pings.sent + 1 : undefined;
     return true;
   }
 
-  /** A command of Gladys. An error is thrown when nothing was applied. */
+  /** A command of Gladys. An error is thrown unless the wallbox confirmed it. */
   async setValue(feature, value) {
     const parsed = parseFeatureId(this.gladys, feature?.external_id);
     if (!parsed) {
@@ -1040,7 +1255,7 @@ export class PrismApp {
       throw new Error(CMD.unknown.en);
     }
     const refuse = (text) => {
-      this.note(platformId, text);
+      this.note(platformId, kind, text);
       throw new Error(text.en);
     };
     if (!this.config.allowCommands) {
@@ -1052,21 +1267,21 @@ export class PrismApp {
     if (kind === 'current' && (wanted < CURRENT.min || wanted > this.config.maxCurrent)) {
       refuse(CMD.outOfRange(CURRENT.min, this.config.maxCurrent));
     }
-    const busy = this.commands.busy(platformId);
-    if (busy) {
-      refuse(busy === 'pause' ? CMD.pausing : CMD.busy);
-    }
     if (!this.boxOf(platformId)) {
       refuse(CMD.notConfigured);
+    }
+    if (kind === 'mode') {
+      // Chosen after the pause, even if it cannot leave: the pause is given up.
+      this.commands.cancel(platformId);
+    }
+    if (this.commands.busy(platformId, kind)) {
+      refuse(CMD.busy);
     }
     if (!this.client?.connected || this.boxOf(platformId).box.liveAt === undefined) {
       refuse(CMD.unreachable);
     }
     const outcome = await this.commands.set(platformId, kind, wanted);
-    if (outcome === OUTCOME.NOT_SENT) {
-      refuse(CMD.unreachable);
-    }
-    if (outcome === OUTCOME.REFUSED || outcome === OUTCOME.OVERTAKEN) {
+    if (outcome !== OUTCOME.DONE) {
       throw new Error(CMD.outcome(kind, outcome).en);
     }
     return undefined;
@@ -1078,28 +1293,73 @@ export class PrismApp {
       ? this.started && T.problem(this.config.problem)
       : this.started && !this.boxOf(platformId) && CMD.notConfigured;
     if (cannot) {
-      this.note(platformId, cannot);
+      this.note(platformId, 'pause', cannot);
       throw new Error(cannot.en);
     }
     const outcome = await this.commands.pause(platformId);
-    if (outcome === OUTCOME.KEPT || outcome === OUTCOME.SENT || outcome === OUTCOME.REFUSED) {
-      this.note(platformId, CMD.outcome('pause', outcome));
-    }
-    if (outcome === OUTCOME.KEPT || outcome === OUTCOME.EXPIRED) {
+    if (outcome !== OUTCOME.DONE) {
       throw new Error(CMD.outcome('pause', outcome).en);
     }
   }
 
   commandEnded(platformId, kind, outcome) {
     this.logger.info(`Command "${kind}": ${outcome}`);
-    this.note(platformId, CMD.outcome(kind, outcome));
+    if (kind === 'pause') {
+      this.pauseNoted(platformId, outcome);
+    } else {
+      this.note(platformId, kind, CMD.outcome(kind, outcome));
+    }
+    if (outcome === OUTCOME.DONE && kind !== 'current') {
+      // The pause is a mode: the last one confirmed replaces what was said of the other.
+      this.note(platformId, kind === 'pause' ? 'mode' : 'pause', undefined);
+    }
   }
 
-  note(platformId, text) {
+  /** Where the pause of a cable stands: in the status, and on its device. */
+  pauseNoted(platformId, outcome) {
+    this.note(platformId, 'pause', CMD.outcome('pause', outcome));
+    this.requests.set(platformId, REQUEST[outcome]);
+    this.publishRequests(platformId);
+  }
+
+  /** The state of the pauses, on the devices created: said without a broker too. */
+  publishRequests(only) {
+    for (const [platformId, text] of this.requests) {
+      const featureId = this.featureId(platformId, ROLE.PAUSE_REQUEST);
+      if ((only === undefined || only === platformId) && this.gladysFeatures.has(featureId)) {
+        this.publisher.push(featureId, { text });
+      }
+    }
+  }
+
+  /** The pauses in progress when the integration stopped are over: said on their device. */
+  endInterrupted() {
+    for (const [featureId, feature] of this.gladysFeatures) {
+      const parsed = parseFeatureId(this.gladys, featureId);
+      const over = INTERRUPTED[feature.last_value_string];
+      if (
+        over &&
+        parsed?.role === ROLE.PAUSE_REQUEST &&
+        !this.requests.has(parsed.platformId) &&
+        !this.commands.pauses.has(parsed.platformId)
+      ) {
+        this.requests.set(parsed.platformId, over);
+      }
+    }
+    this.publishRequests();
+  }
+
+  /** What the status says of the last command of that kind (undefined: nothing). */
+  note(platformId, kind, text) {
+    const key = `${platformId}:${kind}`;
+    this.notes.delete(key);
     if (text) {
-      this.notes.set(platformId, { text, at: this.monotonic() });
-    } else {
-      this.notes.delete(platformId);
+      const box = [...this.boxes.keys()].indexOf(parsePortId(platformId).id) + 1;
+      const { port } = parsePortId(platformId);
+      this.notes.set(key, {
+        text: CMD.on(text, this.boxes.size > 1 ? box : 0, port),
+        at: this.monotonic(),
+      });
     }
     this.updateStatus().catch(() => {});
   }
@@ -1213,6 +1473,7 @@ export class PrismApp {
           this.publishField(target.box, target.port, field, { dated: true, only });
         }
       }
+      this.publishRequests(device.external_id.split(':').at(-1));
     }
     await this.publishAllTransports().catch(() => {});
   }
@@ -1259,9 +1520,13 @@ export class PrismApp {
       }
     }
     for (let i = 0; i < entries.length; i += 100) {
-      await this.gladys
-        .publishTransports(entries.slice(i, i + 100))
-        .catch((err) => this.logger.warn(`Transport badges failed: ${err.message}`));
+      await this.gladys.publishTransports(entries.slice(i, i + 100)).catch((err) => {
+        // Not taken: sent again by the next `tick`.
+        for (const { external_id: id } of entries.slice(i, i + 100)) {
+          this.transports.delete(id);
+        }
+        this.logger.warn(`Transport badges failed: ${err.message}`);
+      });
     }
   }
 

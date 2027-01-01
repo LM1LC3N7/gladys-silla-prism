@@ -58,6 +58,7 @@ export const FEATURE_NAMES = {
     'solar-power': 'Solar power',
     'house-power': 'House power',
     'pause-charging': 'Pause charging',
+    'pause-request': 'Pause request',
     'set-mode': 'Choose the mode',
     'set-current': 'Maximum charging current',
   },
@@ -82,6 +83,7 @@ export const FEATURE_NAMES = {
     'solar-power': 'Puissance solaire',
     'house-power': 'Puissance de la maison',
     'pause-charging': 'Mettre la charge en pause',
+    'pause-request': 'Demande de pause',
     'set-mode': 'Choisir le mode',
     'set-current': 'Courant maximal de charge',
   },
@@ -158,8 +160,14 @@ export const T = {
     ),
   noData: (notes) =>
     withNotes(
-      'Connected to the broker, but nothing from a Silla Prism under the configured base topic. Check the MQTT settings in the Silla app and the base topic.',
-      "Connecté au broker, mais rien d'une borne Silla Prism sous le sujet de base configuré. Vérifiez les réglages MQTT dans l'application Silla et le sujet de base.",
+      'Connected to the broker, but nothing from a Silla Prism under the configured base topic. Check the MQTT settings in the Silla app, the base topic, and that the broker lets this user read it.',
+      "Connecté au broker, mais rien d'une borne Silla Prism sous le sujet de base configuré. Vérifiez les réglages MQTT dans l'application Silla, le sujet de base, et que le broker laisse cet utilisateur le lire.",
+      notes,
+    ),
+  unreadable: (notes) =>
+    withNotes(
+      'Connected to the broker, but it refuses to let this user read the base topic: correct its access rules (see the guide).',
+      "Connecté au broker, mais il refuse à cet utilisateur la lecture du sujet de base : corrigez ses droits d'accès (voir le guide).",
       notes,
     ),
   /** Known by the values the broker kept, of an unknown age. */
@@ -180,15 +188,11 @@ export const T = {
 const kwh = (value) => `${Math.round(value * 1000) / 1000} kWh`;
 const heldList = (held) => held.map(({ from, to }) => `${kwh(from)} → ${kwh(to)}`).join(', ');
 
-function withNotes(
-  en,
-  fr,
-  { protocol3 = false, dataUnread = false, held = [], commands = [] } = {},
-) {
-  for (const note of commands) {
-    en += ` ${note.en}`;
-    fr += ` ${note.fr}`;
-  }
+/** Two texts, one after the other. */
+export const withText = (text, more) =>
+  both(`${text?.en ?? ''} ${more.en}`.trim(), `${text?.fr ?? ''} ${more.fr}`.trim());
+
+function withNotes(en, fr, { protocol3 = false, dataUnread = false, held = [] } = {}) {
   if (held.length > 0) {
     en += ` Total energy held back (${heldList(held)}): press "Accept the held index" if it is right.`;
     fr += ` Énergie totale retenue (${heldList(held)}) : appuyez sur « Accepter l'index retenu » si elle est juste.`;
@@ -254,25 +258,52 @@ const SUBJECT = {
 
 const OUTCOMES = {
   sent: both(
-    'sent, without confirmation by the wallbox yet.',
-    'envoyé, sans confirmation de la borne pour le moment.',
+    'sent, without confirmation by the wallbox: check what it shows before trying again.',
+    "envoyé, sans confirmation de la borne : regardez ce qu'elle affiche avant de recommencer.",
   ),
-  kept: both(
-    'not sent yet, the broker is not connected: it will be sent if it comes back within 10 minutes.',
-    "pas encore envoyé, le broker n'est pas connecté : ce sera fait s'il revient dans les 10 minutes.",
+  not_sent: both(
+    'nothing sent, the broker does not answer.',
+    'rien envoyé, le broker ne répond pas.',
   ),
   refused: both('the wallbox answered with an error.', 'la borne a répondu par une erreur.'),
+  overtaken: both(
+    'replaced by a later pause: check what the wallbox shows.',
+    'remplacé par une pause demandée ensuite : regardez ce que la borne affiche.',
+  ),
+};
+
+const PAUSE_OUTCOMES = {
+  sent: both(
+    'sent, not confirmed by the wallbox yet: sent again until it answers, 10 minutes at most.',
+    "envoyé, pas encore confirmé par la borne : renvoyé jusqu'à sa réponse, 10 minutes au plus.",
+  ),
+  kept: both(
+    'not sent yet, the broker does not answer: it will be sent if it comes back within 10 minutes of the request.',
+    "pas encore envoyé, le broker ne répond pas : ce sera fait s'il revient dans les 10 minutes suivant la demande.",
+  ),
+  retried: both(
+    'the wallbox answered with an error: tried again.',
+    'la borne a répondu par une erreur : nouvel essai.',
+  ),
+  refused: both(
+    'given up, the wallbox answered with an error: pause the charge on the wallbox itself.',
+    'abandonné, la borne a répondu par une erreur : mettez la charge en pause sur la borne elle-même.',
+  ),
   unconfirmed: both(
-    'sent, never confirmed by the wallbox: check the charge on the wallbox itself.',
-    'envoyé, jamais confirmé par la borne : vérifiez la charge sur la borne elle-même.',
+    'given up, sent but never confirmed by the wallbox: check the charge on the wallbox itself.',
+    'abandonné, envoyé mais jamais confirmé par la borne : vérifiez la charge sur la borne elle-même.',
   ),
   expired: both(
-    'not sent, the broker stayed out of reach for 10 minutes: pause the charge on the wallbox itself.',
-    'pas envoyé, le broker est resté injoignable 10 minutes : mettez la charge en pause sur la borne elle-même.',
+    'given up, not sent: the broker stayed out of reach for 10 minutes. Pause the charge on the wallbox itself.',
+    'abandonné, pas envoyé : le broker est resté injoignable 10 minutes. Mettez la charge en pause sur la borne elle-même.',
   ),
   overtaken: both(
-    'replaced by a later choice, or the vehicle was unplugged.',
-    'remplacé par un choix plus récent, ou véhicule débranché.',
+    'given up, another mode was chosen since or the vehicle was unplugged.',
+    'abandonné, un autre mode a été choisi depuis ou le véhicule a été débranché.',
+  ),
+  dropped: both(
+    'given up, the base topic of this wallbox is no longer in the configuration.',
+    "abandonné, le sujet de base de cette borne n'est plus dans la configuration.",
   ),
 };
 
@@ -280,8 +311,14 @@ const OUTCOMES = {
 export const CMD = {
   /** Undefined once confirmed: nothing to say. */
   outcome: (kind, outcome) => {
-    const text = OUTCOMES[outcome];
+    const text = (kind === 'pause' ? PAUSE_OUTCOMES : OUTCOMES)[outcome];
     return text && both(`${SUBJECT[kind].en}: ${text.en}`, `${SUBJECT[kind].fr} : ${text.fr}`);
+  },
+  /** Which wallbox (its place in the configuration, 0: the only one) and which cable. */
+  on: (text, box, port) => {
+    const en = [box && `wallbox ${box}`, port > 1 && `cable ${port}`].filter(Boolean).join(', ');
+    const fr = [box && `borne ${box}`, port > 1 && `câble ${port}`].filter(Boolean).join(', ');
+    return en === '' ? text : both(`(${en}) ${text.en}`, `(${fr}) ${text.fr}`);
   },
   unknown: both(
     'Nothing sent: this feature takes no command.',
@@ -306,14 +343,10 @@ export const CMD = {
     ),
   unreachable: both(
     'Nothing sent: the wallbox is not known to be reachable now.',
-    "Rien envoyé : la borne n'est pas joignable en ce moment, à ce que l'on sait.",
+    'Rien envoyé : rien ne prouve que la borne soit joignable en ce moment.',
   ),
   busy: both(
-    'Nothing sent: another command is still in progress.',
-    'Rien envoyé : une autre commande est encore en cours.',
-  ),
-  pausing: both(
-    'Nothing sent: a pause is still in progress.',
-    'Rien envoyé : une mise en pause est encore en cours.',
+    'Nothing sent: the previous command of the same kind is still in progress.',
+    'Rien envoyé : la commande précédente du même type est encore en cours.',
   ),
 };

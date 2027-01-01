@@ -32,13 +32,14 @@ test('broker address: completed, or refused with its reason', () => {
   }
 });
 
-test('base topics: default, several, slashes dropped; never a wildcard', () => {
+test('base topics: exactly as MQTT tells them apart, without a final slash; never a wildcard', () => {
   assert.deepEqual(parseBaseTopics(undefined).bases, ['prism']);
   assert.deepEqual(parseBaseTopics('  ').bases, ['prism']);
   assert.deepEqual(parseBaseTopics('prism/, /garage/prism , prism').bases, [
     'prism',
-    'garage/prism',
+    '/garage/prism',
   ]);
+  assert.deepEqual(parseBaseTopics('prism,Prism,/prism,prism').bases, ['prism', 'Prism', '/prism']);
   for (const bad of ['prism/#', '+/prism', '$SYS', 'a\u0000b', '/', ',', 'x'.repeat(101)]) {
     assert.equal(parseBaseTopics(bad).error, 'topics', JSON.stringify(bad));
   }
@@ -67,6 +68,8 @@ test('the options: commands off unless exactly true, the current limit always 6 
     'password_without_user',
   );
   assert.equal(normalizeConfig({ broker_url: 'h', username: 'a\rb' }).problem, 'control');
+  const password = 'a\nb';
+  assert.equal(normalizeConfig({ broker_url: 'h', username: 'a', password }).problem, 'control');
   const a = normalizeConfig({ broker_url: 'h' });
   assert.equal(
     connectionKey(a),
@@ -85,7 +88,7 @@ test('the mark of refused credentials: two bytes, bound to the salt and the cred
   assert.ok(!sameMark(mark, refusedMark('01', 'a')) && !sameMark(null, mark));
 });
 
-test('/data checked when read: only the known shapes, no press from the future', () => {
+test('/data checked when read: only the known shapes', () => {
   const now = 10 * HOUR;
   const salt = 'ab'.repeat(16);
   const memory = normalizeMemory(
@@ -93,7 +96,7 @@ test('/data checked when read: only the known shapes, no press from the future',
       salt,
       refused: [1, 2],
       pause: { failures: 2, until: now + 100 * 24 * HOUR },
-      stops: { [ID]: now - 1000, [`${ID}-2`]: now + 1, aaaaaaaaaaaa: now - 11 * MINUTE, x: now },
+      stops: { [ID]: now - 1000 },
       meters: { [ID]: { last: { value: 5, at: 1 }, held: null }, bad: {}, aaaaaaaaaaaa: 3 },
     },
     now,
@@ -101,19 +104,17 @@ test('/data checked when read: only the known shapes, no press from the future',
   assert.equal(memory.fresh, false);
   assert.deepEqual(memory.refused, [1, 2]);
   assert.equal(memory.pause.until, now + 24 * HOUR, 'never longer than the longest pause');
-  assert.deepEqual(memory.stops, { [ID]: now - 1000 });
   assert.deepEqual(memory.meters, { [ID]: { last: { value: 5, at: 1 }, held: null } });
   assert.deepEqual(Object.keys(serializeMemory(memory)).sort(), [
     'meters',
     'pause',
     'refused',
     'salt',
-    'stops',
   ]);
   for (const odd of [null, [], 'x', { salt: 'zz', stops: [], meters: 4 }]) {
     const fresh = normalizeMemory(odd, now);
     assert.equal(fresh.fresh, true);
-    assert.deepEqual([fresh.stops, fresh.meters, fresh.refused], [{}, {}, null]);
+    assert.deepEqual([fresh.meters, fresh.refused], [{}, null]);
   }
   assert.equal(unansweredWait(99), 24 * HOUR);
 });
@@ -273,4 +274,28 @@ test('publisher: a value that waited over a minute for Gladys leaves with its da
     new Date(at).toISOString(),
   );
   assert.equal(sent.find((s) => s.device_feature_external_id === 'y').created_at, undefined);
+});
+
+test('publisher: after a refusal of Gladys, a newer value is never replaced by the old one', async () => {
+  const clock = testClock();
+  let refuse;
+  const { publisher, sent } = publisherWith(
+    clock,
+    () =>
+      refuse === undefined &&
+      new Promise((_, reject) => {
+        refuse = () => reject(new Error('down'));
+      }),
+  );
+  publisher.push('x', { state: 1 });
+  const first = publisher.flush();
+  publisher.push('x', { state: 2 });
+  refuse();
+  await assert.rejects(first);
+  await clock.advance(6000);
+  await publisher.flush();
+  assert.deepEqual(
+    sent.map((s) => s.state),
+    [2],
+  );
 });
