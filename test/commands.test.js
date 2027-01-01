@@ -454,6 +454,8 @@ test('pause: an attempt without any answer is replaced after 4 s, not before', a
 
 test('pause never sent: given up after 10 minutes, said without a broker, not sent later', async () => {
   const t = await setup({ open: false });
+  // Given up in the middle of an attempt, not at the end of one.
+  await t.clock.advance(2500);
   pause(t);
   await t.clock.advance(10 * MINUTE + 10);
   const count = t.mqtt.clients.length;
