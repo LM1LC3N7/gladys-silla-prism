@@ -1,0 +1,416 @@
+[
+  {
+    "name": "retained value taken as live",
+    "file": "src/app.js",
+    "from": "const live = packet?.retain !== true;",
+    "to": "const live = true;"
+  },
+  {
+    "name": "retained copy replaces a live value",
+    "file": "src/app.js",
+    "from": "if (!live && box.values.get(key)?.live) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "values sent before the wallbox speaks",
+    "file": "src/app.js",
+    "from": "if (!entry || box.liveAt === undefined) {",
+    "to": "if (!entry) {"
+  },
+  {
+    "name": "values of before the broken connection kept",
+    "file": "src/app.js",
+    "from": "      box.values.clear();\n",
+    "to": ""
+  },
+  {
+    "name": "silence never ends",
+    "file": "src/app.js",
+    "from": "now - box.liveAt >= this.silenceOf(box)",
+    "to": "false"
+  },
+  {
+    "name": "same silence with a vehicle",
+    "file": "src/app.js",
+    "from": "return connected ? TIMINGS.liveForConnected : TIMINGS.liveForIdle;",
+    "to": "return TIMINGS.liveForIdle;"
+  },
+  {
+    "name": "meter proven by 0",
+    "file": "src/app.js",
+    "from": "if (!role || value === 0 || box.metered?.has(role)) {",
+    "to": "if (!role || box.metered?.has(role)) {"
+  },
+  {
+    "name": "retained command result counts",
+    "file": "src/app.js",
+    "from": "      if (live) {\n        this.commands.result(",
+    "to": "      if (true) {\n        this.commands.result("
+  },
+  {
+    "name": "refused credentials sent by a pause",
+    "file": "src/app.js",
+    "from": "      (this.credKey ?? credentialsKey(this.config)) === this.refusedKey ||\n",
+    "to": ""
+  },
+  {
+    "name": "no cooldown of the new connections",
+    "file": "src/app.js",
+    "from": "      now - this.wokenAt < TIMINGS.wakeCooldown ||\n",
+    "to": ""
+  },
+  {
+    "name": "mode without the option at the last check",
+    "file": "src/app.js",
+    "from": "(config.allowCommands && (value === MODE.SOLAR || value === MODE.NORMAL))",
+    "to": "(value === MODE.SOLAR || value === MODE.NORMAL)"
+  },
+  {
+    "name": "current without the option at the last check",
+    "file": "src/app.js",
+    "from": "command === COMMAND.CURRENT &&\n          config.allowCommands &&",
+    "to": "command === COMMAND.CURRENT &&"
+  },
+  {
+    "name": "any mode at the last check",
+    "file": "src/app.js",
+    "from": "(config.allowCommands && (value === MODE.SOLAR || value === MODE.NORMAL))",
+    "to": "config.allowCommands"
+  },
+  {
+    "name": "current below 6 A",
+    "file": "src/app.js",
+    "from": "          value >= CURRENT.min &&\n",
+    "to": ""
+  },
+  {
+    "name": "current over the limit",
+    "file": "src/app.js",
+    "from": "value <= Math.min(CURRENT.max, config.maxCurrent)",
+    "to": "value <= CURRENT.max"
+  },
+  {
+    "name": "current over 32 A",
+    "file": "src/app.js",
+    "from": "value <= Math.min(CURRENT.max, config.maxCurrent)",
+    "to": "value <= config.maxCurrent"
+  },
+  {
+    "name": "fractional current",
+    "file": "src/app.js",
+    "from": "          Number.isInteger(value) &&\n",
+    "to": ""
+  },
+  {
+    "name": "current rounded up",
+    "file": "src/app.js",
+    "from": "? Math.floor(value) : undefined",
+    "to": "? Math.ceil(value) : undefined"
+  },
+  {
+    "name": "option not asked for",
+    "file": "src/app.js",
+    "from": "    if (!this.config.allowCommands) {\n      refuse(CMD.notAllowed);\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "range not said",
+    "file": "src/app.js",
+    "from": "if (kind === 'current' && (wanted < CURRENT.min || wanted > this.config.maxCurrent)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "command beside another one",
+    "file": "src/app.js",
+    "from": "    if (busy) {",
+    "to": "    if (false) {"
+  },
+  {
+    "name": "command to a silent wallbox",
+    "file": "src/app.js",
+    "from": "if (!this.client?.connected || this.boxOf(platformId).box.liveAt === undefined) {",
+    "to": "if (!this.client?.connected) {"
+  },
+  {
+    "name": "no expiry",
+    "file": "src/app.js",
+    "from": "...(expires && this.protocolVersion === 5",
+    "to": "...(false"
+  },
+  {
+    "name": "pause in the list needs the option",
+    "file": "src/app.js",
+    "from": "role === ROLE.PAUSE || (role === ROLE.SET_MODE && value === 'pause')",
+    "to": "role === ROLE.PAUSE"
+  },
+  {
+    "name": "kept pause said done",
+    "file": "src/app.js",
+    "from": "if (outcome === OUTCOME.KEPT || outcome === OUTCOME.EXPIRED) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "index not guarded",
+    "file": "src/app.js",
+    "from": "if (field === 'totalEnergy' && !this.guardIndex(id, entry.value)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "/data never read again",
+    "file": "src/app.js",
+    "from": "          .then((ok) => ok && this.memoryLate())",
+    "to": "          .then(() => {})"
+  },
+  {
+    "name": "unread /data written over",
+    "file": "src/app.js",
+    "from": "    if (!this.memory) {\n      return;\n    }\n    this.saving",
+    "to": "    this.memory ??= normalizeMemory(null, this.now());\n    this.saving"
+  },
+  {
+    "name": "values of a silent wallbox as new to a new device",
+    "file": "src/app.js",
+    "from": "{ dated: true, only }",
+    "to": "{ only }"
+  },
+  {
+    "name": "features lost with the option",
+    "file": "src/app.js",
+    "from": "return kept.length === 0 ? device :",
+    "to": "return true ? device :"
+  },
+  {
+    "name": "credentials never forgotten",
+    "file": "src/app.js",
+    "from": "if (this.credKey !== undefined && credentials !== this.credKey) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "mark not checked",
+    "file": "src/app.js",
+    "from": "if (sameMark(this.memory.refused, refusedMark(this.memory.salt, credentials))) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "timers left after stop",
+    "file": "src/app.js",
+    "from": "    this.timers.clearTimeout(this.memoryRetry);\n    this.timers.clearInterval(this.ticking);",
+    "to": "    this.timers.clearTimeout(this.memoryRetry);"
+  },
+  {
+    "name": "client ended after the commands at stop()",
+    "file": "src/app.js",
+    "from": "    this.endClient();\n    this.commands.stop();",
+    "to": "    this.commands.stop();\n    this.endClient();"
+  },
+  {
+    "name": "pause not published again",
+    "file": "src/commands.js",
+    "from": "if (pause.sends > TIMINGS.pauseRetry.length) {",
+    "to": "if (true) {"
+  },
+  {
+    "name": "pause published for ever",
+    "file": "src/commands.js",
+    "from": "if (pause.sends > TIMINGS.pauseRetry.length) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "dead connection not seen (pause)",
+    "file": "src/commands.js",
+    "from": "if (!this.link.heardSince(pause.sentAt)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "dead connection not seen (mode)",
+    "file": "src/commands.js",
+    "from": "      if (!this.link.heardSince(sentAt)) {",
+    "to": "      if (false) {"
+  },
+  {
+    "name": "pause never expires",
+    "file": "src/commands.js",
+    "from": "        this.end(pause, OUTCOME.EXPIRED),",
+    "to": "        undefined,"
+  },
+  {
+    "name": "no connection asked",
+    "file": "src/commands.js",
+    "from": "      this.link.wake({ reset: false });\n",
+    "to": ""
+  },
+  {
+    "name": "pause not kept in /data",
+    "file": "src/commands.js",
+    "from": "      this.link.keep();\n      this.link.wake({ reset: false });",
+    "to": "      this.link.wake({ reset: false });"
+  },
+  {
+    "name": "sent pause left in /data",
+    "file": "src/commands.js",
+    "from": "    if (kept) {\n      this.link.keep();\n    }\n    return true;",
+    "to": "    return true;"
+  },
+  {
+    "name": "pause of the next connection",
+    "file": "src/commands.js",
+    "from": "      if (!pause.inFlight) {\n        this.publishPause(pause);",
+    "to": "      if (false) {\n        this.publishPause(pause);"
+  },
+  {
+    "name": "rewrite without a limit",
+    "file": "src/commands.js",
+    "from": "TIMINGS.pauseRewrite - (this.monotonic() - pause.firstSentAt)",
+    "to": "TIMINGS.pauseKept"
+  },
+  {
+    "name": "old press of /data resumed for 10 more minutes",
+    "file": "src/commands.js",
+    "from": "requestedAt: this.monotonic() - age, wallAt",
+    "to": "wallAt"
+  },
+  {
+    "name": "our earlier mode forgotten",
+    "file": "src/commands.js",
+    "from": "      pause.before = echo.value;\n",
+    "to": ""
+  },
+  {
+    "name": "our earlier mode ends the pause",
+    "file": "src/commands.js",
+    "from": "} else if (value === pause.before) {",
+    "to": "} else if (false) {"
+  },
+  {
+    "name": "crossing ends the pause",
+    "file": "src/commands.js",
+    "from": "      this.monotonic() - pause.sentAt >= TIMINGS.crossing",
+    "to": "      true"
+  },
+  {
+    "name": "pause fights a later choice",
+    "file": "src/commands.js",
+    "from": "(value === MODE.SOLAR || value === MODE.NORMAL) &&",
+    "to": "false &&"
+  },
+  {
+    "name": "pause follows the next vehicle",
+    "file": "src/commands.js",
+    "from": "if (field === 'state' && value === STATE.IDLE) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "error ends the pause",
+    "file": "src/commands.js",
+    "from": "          pause.refused = true;",
+    "to": "          this.end(pause, OUTCOME.REFUSED);"
+  },
+  {
+    "name": "already paused not seen at the answer",
+    "file": "src/commands.js",
+    "from": "if (this.pauses.get(id) === pause && this.alreadyPaused(pause)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "pause waits behind the command",
+    "file": "src/commands.js",
+    "from": "    this.waiting.get(id)?.finish(OUTCOME.OVERTAKEN);\n",
+    "to": ""
+  },
+  {
+    "name": "success alone confirms the mode",
+    "file": "src/commands.js",
+    "from": "} else if (this.link.shown(id, wait.field) === wait.value) {",
+    "to": "} else {"
+  },
+  {
+    "name": "answer of another command",
+    "file": "src/commands.js",
+    "from": "if (wait?.command === command) {",
+    "to": "if (wait) {"
+  },
+  {
+    "name": "empty text is 0",
+    "file": "src/prism.js",
+    "from": "if (!/^[+-]?\\d{1,12}(\\.\\d{1,9})?$/.test(trimmed)) {",
+    "to": "if (Number.isNaN(Number(trimmed))) {"
+  },
+  {
+    "name": "no bounds",
+    "file": "src/prism.js",
+    "from": "if (value < min || value > max ||",
+    "to": "if ("
+  },
+  {
+    "name": "optional commands always there",
+    "file": "src/prism.js",
+    "from": "(!OPTIONAL_COMMANDS.has(role) || commands)",
+    "to": "true"
+  },
+  {
+    "name": "amps read as milliamps",
+    "file": "src/prism.js",
+    "from": "round(value / 1000, 2)",
+    "to": "value"
+  },
+  {
+    "name": "old press kept",
+    "file": "src/store.js",
+    "from": "at <= now && now - at < TIMINGS.pauseKept",
+    "to": "at <= now"
+  },
+  {
+    "name": "press from the future",
+    "file": "src/store.js",
+    "from": "Number.isFinite(at) && at <= now &&",
+    "to": "Number.isFinite(at) &&"
+  },
+  {
+    "name": "unreadable is empty",
+    "file": "src/store.js",
+    "from": "        if (err?.code === 'ENOENT') {",
+    "to": "        if (err) {"
+  },
+  {
+    "name": "index without /data",
+    "file": "src/meters.js",
+    "from": "this.saved !== undefined && ",
+    "to": ""
+  },
+  {
+    "name": "one press accepts",
+    "file": "src/meters.js",
+    "from": "elapsed >= TIMINGS.acceptAfter && ",
+    "to": "elapsed >= 0 && "
+  },
+  {
+    "name": "moved value accepted",
+    "file": "src/meters.js",
+    "from": "held.to - item.to <= margin(pending.listedAt, now)",
+    "to": "true"
+  },
+  {
+    "name": "other cables lost",
+    "file": "src/meters.js",
+    "from": "const state = { ...this.saved };",
+    "to": "const state = {};"
+  },
+  {
+    "name": "late value undated",
+    "file": "src/publisher.js",
+    "from": "now - entry.since > TIMINGS.lateAfter",
+    "to": "false"
+  },
+  {
+    "name": "wildcard topic",
+    "file": "src/config.js",
+    "from": "/[+#\\ufffd]|^\\$/.test(base)",
+    "to": "false"
+  },
+  {
+    "name": "limit over 32",
+    "file": "src/config.js",
+    "from": "Math.min(CURRENT.max, Math.max(CURRENT.min, Math.floor(value)))",
+    "to": "Math.floor(value)"
+  }
+]
