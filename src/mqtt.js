@@ -118,12 +118,19 @@ function guardError(message) {
 /**
  * The socket to the broker, its incoming side behind the guard. `onOpen`
  * is called once the transport is open: TCP connected, or TLS connected and
- * its certificate accepted (only then may the credentials leave).
+ * its certificate accepted (only then may the credentials leave). `onKnock`:
+ * (true) a TCP connection is asked for and nothing answers yet, (false) it is open.
  */
-export function guardedStream(config, { onOpen } = {}) {
+export function guardedStream(config, { onOpen, onKnock } = {}) {
   const options = { host: config.host, port: config.port };
   // Under TLS too, the TCP socket is ours: a TLS one cannot be reset.
   const tcp = net.connect(options);
+  if (isIP(config.host) === 0) {
+    tcp.on('lookup', (err) => !err && onKnock?.(true));
+  } else {
+    onKnock?.(true);
+  }
+  tcp.once('connect', () => onKnock?.(false));
   const socket = config.tls
     ? tls.connect({
         ...options,
@@ -192,9 +199,10 @@ export function connectBroker(
     connectTimeout = TIMINGS.connectTimeout,
     onAttempt,
     onOpen,
+    onKnock,
     streamBuilder = () => {
       onAttempt?.();
-      return guardedStream(config, { onOpen });
+      return guardedStream(config, { onOpen, onKnock });
     },
   } = {},
 ) {

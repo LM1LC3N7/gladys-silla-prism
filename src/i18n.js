@@ -274,8 +274,8 @@ const OUTCOMES = {
 
 const PAUSE_OUTCOMES = {
   sent: both(
-    'sent, not confirmed by the wallbox yet: sent again until it answers, 10 minutes at most.',
-    "envoyé, pas encore confirmé par la borne : renvoyé jusqu'à sa réponse, 10 minutes au plus.",
+    'sent, not confirmed by the wallbox yet: sent again, 4 times in all within 10 minutes at most.',
+    'envoyé, pas encore confirmé par la borne : renvoyé, 4 envois en tout et 10 minutes au plus.',
   ),
   kept: both(
     'not sent yet, the broker does not answer: it will be sent if it comes back within 10 minutes of the request.',
@@ -298,8 +298,8 @@ const PAUSE_OUTCOMES = {
     'abandonné, pas envoyé : le broker est resté injoignable 10 minutes. Mettez la charge en pause sur la borne elle-même.',
   ),
   overtaken: both(
-    'given up, another mode was chosen since or the vehicle was unplugged.',
-    'abandonné, un autre mode a été choisi depuis ou le véhicule a été débranché.',
+    'given up, another mode was chosen since, the charge was started again or the vehicle was unplugged.',
+    'abandonné, un autre mode a été choisi depuis, la charge a été relancée ou le véhicule a été débranché.',
   ),
   dropped: both(
     'given up, the base topic of this wallbox is no longer in the configuration.',
@@ -307,12 +307,14 @@ const PAUSE_OUTCOMES = {
   ),
 };
 
-/** The commands: refusals ("nothing sent") and outcomes. */
+/** The commands: refusals ("nothing sent") and outcomes, always with what they are about. */
 export const CMD = {
+  about: (kind, text) =>
+    both(`${SUBJECT[kind].en}: ${text.en}`, `${SUBJECT[kind].fr} : ${text.fr}`),
   /** Undefined once confirmed: nothing to say. */
   outcome: (kind, outcome) => {
     const text = (kind === 'pause' ? PAUSE_OUTCOMES : OUTCOMES)[outcome];
-    return text && both(`${SUBJECT[kind].en}: ${text.en}`, `${SUBJECT[kind].fr} : ${text.fr}`);
+    return text && CMD.about(kind, text);
   },
   /** Which wallbox (its place in the configuration, 0: the only one) and which cable. */
   on: (text, box, port) => {
@@ -325,28 +327,28 @@ export const CMD = {
     "Rien envoyé : cette fonctionnalité n'accepte pas de commande.",
   ),
   notConfigured: both(
-    'Nothing sent: the base topic of this wallbox is no longer in the configuration.',
-    "Rien envoyé : le sujet de base de cette borne n'est plus dans la configuration.",
+    'nothing sent: the base topic of this wallbox is no longer in the configuration.',
+    "rien envoyé : le sujet de base de cette borne n'est plus dans la configuration.",
   ),
   notAllowed: both(
-    'Nothing sent: turn on "Allow the mode and the charging current" in the configuration.',
-    'Rien envoyé : activez « Autoriser le mode et le courant de charge » dans la configuration.',
+    'nothing sent: turn on "Allow the mode and the charging current" in the configuration.',
+    'rien envoyé : activez « Autoriser le mode et le courant de charge » dans la configuration.',
   ),
   invalid: both(
-    'Nothing sent: this is not a mode nor a current.',
-    "Rien envoyé : ce n'est ni un mode ni un courant.",
+    'nothing sent: this is not a mode nor a current.',
+    "rien envoyé : ce n'est ni un mode ni un courant.",
   ),
   outOfRange: (min, max) =>
     both(
-      `Nothing sent: the current must be from ${min} to ${max} A (limit of the configuration).`,
-      `Rien envoyé : le courant doit être de ${min} à ${max} A (limite de la configuration).`,
+      `nothing sent: the current must be from ${min} to ${max} A (limit of the configuration).`,
+      `rien envoyé : le courant doit être de ${min} à ${max} A (limite de la configuration).`,
     ),
   unreachable: both(
-    'Nothing sent: the wallbox is not known to be reachable now.',
-    'Rien envoyé : rien ne prouve que la borne soit joignable en ce moment.',
+    'nothing sent: the wallbox is not known to be reachable now.',
+    'rien envoyé : rien ne prouve que la borne soit joignable en ce moment.',
   ),
   busy: both(
-    'Nothing sent: the previous command of the same kind is still in progress.',
-    'Rien envoyé : la commande précédente du même type est encore en cours.',
+    'nothing sent: the previous command of the same kind is still in progress.',
+    'rien envoyé : la commande précédente du même type est encore en cours.',
   ),
 };

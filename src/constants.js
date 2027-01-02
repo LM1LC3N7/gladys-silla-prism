@@ -115,27 +115,30 @@ export const TIMINGS = {
 
   /** A command answers Gladys within this (the core waits 5 s). */
   answer: 3200,
-  /** An unconfirmed pause is published again this long after each try (3 more times). */
+  /** ...and then, for a pause, once Gladys has its result, this long at most. */
+  answerShown: SECOND,
+  /** A pause is published this many times at most, whatever happens... */
+  pauseTries: 4,
+  /** ...the last ones of them being kept for a wallbox that is heard. */
+  pauseTriesKept: 2,
+  /** An unconfirmed pause is published again (or given up) this long after each try. */
   pauseRetry: [5 * SECOND, 10 * SECOND, 15 * SECOND],
-  /** After the last one, this long before giving up. */
-  pauseLastCheck: 15 * SECOND,
-  /** ...and this often while the wallbox stays silent. */
-  pauseAway: 30 * SECOND,
   /** A pause not confirmed is kept this long, in memory. */
   pauseKept: 10 * MINUTE,
-  /** The broker must answer a ping within this, else the connection is dead... */
+  /** The broker must answer a ping within this, else the connection is dead. */
   pong: SECOND,
-  /** ...a pause doubles it each time, up to this (slow broker). */
-  pongMax: 4 * SECOND,
+  /**
+   * While a pause waits: how long a broker may take to accept a connection, or to
+   * answer the first ping on it. Longer after each failure, the last one repeating.
+   */
+  patience: [4 * SECOND, 8 * SECOND, 10 * SECOND],
   /**
    * The values kept by the broker (after a connection), or the rest of what a
    * wallbox publishes at its return, are waited for this long before a pause.
    */
   settle: SECOND,
-  /** While a pause waits for a connection: a try this often... */
+  /** While a pause waits for a connection: a try this often. */
   hurryPeriod: SECOND,
-  /** ...one without any answer being given up after this. */
-  hurryAttempt: 4 * SECOND,
   /** Another mode read this soon after the pause left was on its way before it. */
   crossing: 2 * SECOND,
   /** Our own mode command without an answer may still be applied this long. */

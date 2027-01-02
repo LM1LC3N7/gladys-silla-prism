@@ -10,7 +10,8 @@
 // budgeted. A value that waited over TIMINGS.lateAfter (Gladys down) leaves
 // with the date it was received, so it starts no scene as if it were new. Gladys
 // ignores that date on a text: a late text leaves only while it is still true
-// (`isCurrent`), and is dropped otherwise.
+// (`isCurrent`), and is dropped otherwise. The pause request alone leaves at once
+// (`now`).
 // The budget and the spacing run on the monotonic clock: a wall clock set
 // back or forward never stops nor hurries them.
 // -----------------------------------------------------------------------------
@@ -77,6 +78,23 @@ export class StatePublisher {
       this.throttled.add(featureId);
     } else {
       this.throttled.delete(featureId);
+    }
+  }
+
+  /**
+   * Sent now, each value in turn, even one replaced at once (a scene may wait for
+   * the change). Never throws: not taken by Gladys, it goes on at the usual pace.
+   */
+  async now(featureId, value) {
+    const since = this.monotonic();
+    this.window.push(since);
+    try {
+      await this.gladys.publishChangedStates([{ device_feature_external_id: featureId, ...value }]);
+      // Gladys gets the calls in order: what still waits is older.
+      this.pending.delete(featureId);
+    } catch (err) {
+      this.pending.set(featureId, { value, since });
+      this.warnFailure(err);
     }
   }
 

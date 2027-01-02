@@ -68,6 +68,7 @@ import {
   topicsOf,
 } from './prism.js';
 import { StatePublisher } from './publisher.js';
+import { Recall } from './recall.js';
 import { fileStore, normalizeMemory, serializeMemory, unansweredWait } from './store.js';
 
 /** What the "pause request" of a device says (texts kept by the scenes: frozen). */
@@ -140,8 +141,13 @@ export class PrismApp {
     this.unanswered = 0;
     this.failedAttempts = 0;
     this.wasConnected = false;
-    /** The attempt to connect in progress, or the last one (monotonic). */
-    this.attempt = { at: -Infinity, over: true };
+    /**
+     * The attempt to connect in progress, or the last one (monotonic); `knocking`:
+     * the machine of the broker gave no sign yet.
+     */
+    this.attempt = { at: -Infinity, over: true, knocking: false };
+    /** Quick tries given up while the broker was answering, since the last connection. */
+    this.slowTries = 0;
     this.hurriedAt = -Infinity;
     this.quickTries = false;
     this.cutAt = -Infinity;
@@ -161,7 +167,7 @@ export class PrismApp {
     this.transports = new Map();
     /** "<platform id>:<kind>" -> { text, at (monotonic), lasting }: the commands, for the status */
     this.notes = new Map();
-    /** platform id -> REQUEST: the last pause, for its device */
+    /** platform id -> { text (REQUEST), sending }: the last pause, for its device */
     this.requests = new Map();
     this.timersById = {};
     this.warned = new Set();
@@ -183,9 +189,10 @@ export class PrismApp {
         cut: () => this.cut(),
         hurry: () => this.hurry(),
         shown: (id, field) => this.shown(id, field),
-        known: (id, field) => this.known(id, field),
-        settled: (id) => this.settled(id),
-        progress: (id, outcome) => this.pauseNoted(id, outcome),
+        maybe: (id, field) => this.recallOf(id)?.maybe(field) ?? [],
+        news: (id, field) => this.recallOf(id)?.news(field),
+        settled: (id) => this.recallOf(id)?.complete,
+        progress: (id, outcome, answered) => this.pauseNoted(id, outcome, { noted: answered }),
         ended: (id, kind, outcome) => this.commandEnded(id, kind, outcome),
       },
     });
@@ -204,8 +211,8 @@ export class PrismApp {
         liveAt: undefined,
         /** The values kept by the broker count as its current ones. */
         released: false,
-        /** "<port>:<field>" -> mode and state read before the connection broke */
-        last: new Map(),
+        /** port -> what tells if a mode or a state kept by the broker is newer */
+        recalls: new Map(PORTS.map((port) => [port, new Recall()])),
         /** "<port>:<field>" -> { value, live, at (wall) } */
         values: new Map(),
         ports: new Set(),
@@ -219,13 +226,13 @@ export class PrismApp {
 
   // --- Memory (/data) ----------------------------------------------------------
 
-  /** `promise`, or false after TIMINGS.storeTimeout: a slow disk never holds the rest. */
-  async bounded(promise) {
+  /** `promise`, or false after `ms`: a slow disk, or a slow Gladys, never holds the rest. */
+  async bounded(promise, ms = TIMINGS.storeTimeout) {
     let timer;
     const answer = await Promise.race([
       promise,
       new Promise((resolve) => {
-        timer = this.timers.setTimeout(() => resolve(false), TIMINGS.storeTimeout);
+        timer = this.timers.setTimeout(() => resolve(false), ms);
       }),
     ]);
     this.timers.clearTimeout(timer);
@@ -530,7 +537,9 @@ export class PrismApp {
   /**
    * A pause waits for a connection: one now, then a try every second until it is
    * there, in place of the usual pace. An attempt without any answer is given up
-   * after TIMINGS.hurryAttempt. Never with credentials the broker refused.
+   * after 4 s: the next one gets through as soon as the network is back. A broker that
+   * is there but slow gets longer each time (TIMINGS.patience), else the pause would
+   * itself prevent the connection. Never with credentials the broker refused.
    */
   hurry() {
     this.timers.clearTimeout(this.timersById.hurry);
@@ -549,10 +558,15 @@ export class PrismApp {
       return;
     }
     const now = this.monotonic();
-    const due = this.attempt.over
+    const { at, over, knocking } = this.attempt;
+    const step = knocking ? 0 : Math.min(this.slowTries, TIMINGS.patience.length - 1);
+    const due = over
       ? now - this.hurriedAt >= TIMINGS.hurryPeriod
-      : now - this.attempt.at >= TIMINGS.hurryAttempt;
+      : now - at >= TIMINGS.patience[step];
     if (!this.client || due) {
+      if (this.client && !over && !knocking) {
+        this.slowTries += 1;
+      }
       this.hurriedAt = now;
       for (const name of ['pause', 'reconnect']) {
         this.timers.clearTimeout(this.timersById[name]);
@@ -639,7 +653,10 @@ export class PrismApp {
       onAttempt: () => {
         pending = undefined;
         opened = false;
-        this.attempt = { at: this.monotonic(), over: false };
+        this.attempt = { at: this.monotonic(), over: false, knocking: false };
+      },
+      onKnock: (knocking) => {
+        this.attempt.knocking = knocking;
       },
       onOpen: () => {
         opened = true;
@@ -647,7 +664,7 @@ export class PrismApp {
       },
     };
     let client;
-    this.attempt = { at: this.monotonic(), over: false };
+    this.attempt = { at: this.monotonic(), over: false, knocking: false };
     this.forgetPings();
     if (this.commands.wanted()) {
       this.later('hurry', TIMINGS.hurryPeriod, () => this.hurry());
@@ -691,6 +708,7 @@ export class PrismApp {
         this.unanswered = 0;
         this.lastError = undefined;
         this.failedAttempts = 0;
+        this.slowTries = 0;
         if (client.options && fastPeriod !== undefined) {
           client.options.reconnectPeriod = fastPeriod;
         }
@@ -772,8 +790,8 @@ export class PrismApp {
     this.forgetPings();
     this.goOffline([...this.boxes.values()]);
     for (const box of this.boxes.values()) {
-      for (const [key, { value }] of box.values) {
-        box.last.set(key, value);
+      for (const recall of box.recalls.values()) {
+        recall.lost();
       }
       box.values.clear();
     }
@@ -1016,6 +1034,9 @@ export class PrismApp {
       return;
     }
     const key = `${port}:${field}`;
+    if (Recall.reads(field)) {
+      box.recalls.get(port).read(field, value, live);
+    }
     if (!live && box.values.get(key)?.live) {
       // Read live since the connection: the copy kept by the broker is not newer.
       return;
@@ -1037,7 +1058,9 @@ export class PrismApp {
       this.commands.sign(PORTS.map((number) => portId(box.id, number)));
     }
     this.publishField(box, port, field);
-    this.commands.value(portId(box.id, port), field, value, live);
+    if (live) {
+      this.commands.value(portId(box.id, port), field, value);
+    }
   }
 
   /**
@@ -1171,17 +1194,10 @@ export class PrismApp {
       : target.box.values.get(`${target.port}:${field}`)?.value;
   }
 
-  /** The last mode or state, whatever its age, the connection lost included. */
-  known(platformId, field) {
+  /** What is known of the mode and the state of that cable, and of their age. */
+  recallOf(platformId) {
     const target = this.boxOf(platformId);
-    const key = `${target?.port}:${field}`;
-    return target?.box.values.get(key)?.value ?? target?.box.last.get(key);
-  }
-
-  /** The mode and the state of that cable were read on this connection. */
-  settled(platformId) {
-    const target = this.boxOf(platformId);
-    return ['mode', 'state'].every((field) => target?.box.values.has(`${target.port}:${field}`));
+    return target?.box.recalls.get(target.port);
   }
 
   /**
@@ -1254,7 +1270,8 @@ export class PrismApp {
     } else {
       throw new Error(CMD.unknown.en);
     }
-    const refuse = (text) => {
+    const refuse = (reason) => {
+      const text = CMD.about(kind, reason);
       this.note(platformId, kind, text);
       throw new Error(text.en);
     };
@@ -1293,12 +1310,27 @@ export class PrismApp {
       ? this.started && T.problem(this.config.problem)
       : this.started && !this.boxOf(platformId) && CMD.notConfigured;
     if (cannot) {
-      this.note(platformId, 'pause', cannot);
-      throw new Error(cannot.en);
+      const text = CMD.about('pause', cannot);
+      this.note(platformId, 'pause', text);
+      // Not the result of an earlier one.
+      await this.shownToGladys(this.request(platformId, REQUEST[OUTCOME.EXPIRED]));
+      throw new Error(text.en);
     }
-    const outcome = await this.commands.pause(platformId);
+    // Published on the broker first, then said on the device.
+    const running = this.commands.pause(platformId);
+    this.request(platformId, REQUEST[OUTCOME.KEPT]);
+    const outcome = await running;
+    // A scene may read the device as soon as Gladys is answered.
+    await this.shownToGladys(this.request(platformId, REQUEST[outcome]));
     if (outcome !== OUTCOME.DONE) {
       throw new Error(CMD.outcome('pause', outcome).en);
+    }
+  }
+
+  /** Waits for `sending`, a slow Gladys for a second at most. */
+  async shownToGladys(sending) {
+    if (!this.stopped) {
+      await this.bounded(sending, TIMINGS.answerShown);
     }
   }
 
@@ -1315,16 +1347,31 @@ export class PrismApp {
     }
   }
 
-  /** Where the pause of a cable stands: in the status, and on its device. */
-  pauseNoted(platformId, outcome) {
-    this.note(platformId, 'pause', CMD.outcome('pause', outcome));
-    this.requests.set(platformId, REQUEST[outcome]);
-    this.publishRequests(platformId);
+  /** Where the pause of a cable stands: on its device and, once Gladys was answered, in the status. */
+  pauseNoted(platformId, outcome, { noted = true } = {}) {
+    if (noted) {
+      this.note(platformId, 'pause', CMD.outcome('pause', outcome));
+    }
+    this.request(platformId, REQUEST[outcome]);
+  }
+
+  /** The "pause request" of a device, sent now; the same one again is not sent. */
+  request(platformId, text) {
+    const shown = this.requests.get(platformId);
+    if (shown?.text === text) {
+      return shown.sending;
+    }
+    const featureId = this.featureId(platformId, ROLE.PAUSE_REQUEST);
+    const sending = this.gladysFeatures.has(featureId)
+      ? this.publisher.now(featureId, { text })
+      : Promise.resolve();
+    this.requests.set(platformId, { text, sending });
+    return sending;
   }
 
   /** The state of the pauses, on the devices created: said without a broker too. */
   publishRequests(only) {
-    for (const [platformId, text] of this.requests) {
+    for (const [platformId, { text }] of this.requests) {
       const featureId = this.featureId(platformId, ROLE.PAUSE_REQUEST);
       if ((only === undefined || only === platformId) && this.gladysFeatures.has(featureId)) {
         this.publisher.push(featureId, { text });
@@ -1337,13 +1384,8 @@ export class PrismApp {
     for (const [featureId, feature] of this.gladysFeatures) {
       const parsed = parseFeatureId(this.gladys, featureId);
       const over = INTERRUPTED[feature.last_value_string];
-      if (
-        over &&
-        parsed?.role === ROLE.PAUSE_REQUEST &&
-        !this.requests.has(parsed.platformId) &&
-        !this.commands.pauses.has(parsed.platformId)
-      ) {
-        this.requests.set(parsed.platformId, over);
+      if (over && parsed?.role === ROLE.PAUSE_REQUEST && !this.requests.has(parsed.platformId)) {
+        this.requests.set(parsed.platformId, { text: over });
       }
     }
     this.publishRequests();

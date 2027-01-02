@@ -90,27 +90,45 @@ l'application, sur la borne, ou depuis Gladys avec l'option.
 - **Confirmation.** La pause est réussie seulement quand la borne le dit après la
   demande : son mode passe à « pause », ou elle répond à la commande. Sinon, après
   3 s environ, c'est une erreur pour Gladys, et l'intégration continue d'essayer.
-- **Borne présente mais sans confirmation** : renvoi après 5, 15 et 30 s, puis
-  abandon.
-- **Borne absente du broker** (son Wi-Fi coupé, par exemple) : renvoi toutes les
-  30 s, et environ une seconde après son retour.
+- **Quatre envois au plus** pour une même demande, quoi que fassent la borne et le
+  broker. Les deux premiers partent de toute façon : à l'appui, puis 5 s après. Les
+  deux derniers attendent que la borne ait publié quelque chose depuis l'envoi
+  précédent. En pratique :
+  - borne présente mais sans confirmation : renvoi après 5, 15 et 30 s, puis abandon
+    15 s plus tard (un peu plus tard si elle publie rarement) ;
+  - borne absente du broker (son Wi-Fi coupé, par exemple) : renvoi environ une
+    seconde après son retour (jusqu'à 5 s si un envoi venait de partir), puis 5 s après.
 - **Broker injoignable** : une connexion est tentée chaque seconde, et la pause part
-  environ une seconde après son retour.
+  environ une seconde après son retour. Un broker lent à répondre a 4, puis 8, puis
+  10 s par essai. Après deux envois déjà faits, la pause attend aussi la borne.
 - La demande est gardée **10 minutes au plus, en mémoire** : elle est perdue si
   l'intégration redémarre.
 - Elle est annulée si vous choisissez ensuite le mode solaire ou normal dans Gladys,
   si la borne annonce un changement de mode (le même mode annoncé à nouveau ne
-  compte pas, ni un mode annoncé moins de 2 s après l'envoi), ou si le véhicule est
-  débranché.
+  compte pas, ni un mode annoncé moins de 2 s après l'envoi), si la charge reprend
+  après avoir été vue en pause, ou si le véhicule est débranché.
+- **Au retour du broker**, un mode ou un départ qu'il a gardé en mémoire annule aussi
+  la pause, sauf s'il a pu perdre ses dernières valeurs (broker tué, coupure de
+  courant). L'intégration le vérifie avec le compteur d'énergie totale ; dans le
+  doute, la pause part.
+- **Limite** : si le mode a été changé sur la borne juste **avant** l'appui, pendant
+  qu'elle ou le broker était absent, ce changement est pris pour un choix fait après,
+  et la pause est annulée. Vérifiez « Demande de pause » après un appui pendant une
+  coupure.
+- Si la borne n'annonce ni son mode, ni son passage « en pause » puis « en charge »,
+  une charge relancée sur place peut être remise en pause, dans la limite des quatre envois.
 - Elle est refusée dans deux cas : configuration du broker absente ou non valide, ou
   sujet de base de la borne retiré de la configuration. Si le broker refuse le mot
   de passe, elle ne part pas avant que vous l'ayez corrigé.
 
 **Où voir le résultat.** Dans le statut de l'intégration, et sur l'appareil, dans
-« Demande de pause » : `waiting` (pas encore reçue par le broker), `sent` (envoyée,
-pas confirmée), `done` (confirmée), `unconfirmed` (abandonnée, jamais confirmée),
-`expired` (abandonnée, jamais partie), `refused` (erreur de la borne), `cancelled`
-(annulée). Gladys elle-même en dit moins :
+« Demande de pause » : `waiting` (dès l'appui, pas encore reçue par le broker),
+`sent` (reçue par le broker, pas confirmée), `done` (confirmée), `unconfirmed`
+(abandonnée, jamais confirmée), `expired` (abandonnée ou refusée, sans preuve que le
+broker l'ait reçue), `refused` (erreur de la borne), `cancelled` (annulée). Le résultat
+y est écrit avant que Gladys reçoive sa réponse, sauf si Gladys met plus d'une seconde
+à l'enregistrer : une scène peut le lire juste après la pause. Gladys elle-même en dit
+moins :
 
 - tableau de bord, Gladys 5.3.4 ou plus récent : « La commande envoyée à … a échoué.
   L'appareil est peut-être injoignable. », la même phrase pour toutes les causes,
@@ -186,7 +204,8 @@ est compté comme une consommation.
 - « rien d'une borne Silla Prism » : vérifiez MQTT dans l'application Silla et le
   sujet de base, et les droits de l'utilisateur sur le broker.
 - « il refuse à cet utilisateur la lecture du sujet de base » : corrigez ses droits
-  sur le broker.
+  sur le broker. Mosquitto ne le dit pas : il accepte l'abonnement et ne livre rien,
+  le statut est alors « rien d'une borne Silla Prism ».
 - « Broker MQTT injoignable » : nouvel essai toutes les 10 s, puis chaque minute ;
   chaque seconde tant qu'une pause attend.
 - « Le broker MQTT a refusé la connexion » : arrêté, ces identifiants ne sont pas
@@ -196,7 +215,8 @@ est compté comme une consommation.
 - « /data n'a pas pu être lu » : seule l'énergie totale attend.
 
 Le résultat d'une commande non confirmée reste une heure dans le statut, à la suite
-du reste, même sans broker. Avec plusieurs bornes, « borne 2 » est la deuxième de la
+du reste, même sans broker. Il commence par ce dont il parle : « Pause : », « Mode : »
+ou « Courant maximal : ». Avec plusieurs bornes, « borne 2 » est la deuxième de la
 liste des sujets de base.
 
 ## Limites connues

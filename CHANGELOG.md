@@ -18,8 +18,9 @@ the notes of the version's GitHub Release.
   duration of the session, total energy, error, temperature, grid, solar and
   house power. One device per cable, up to 5 wallboxes.
 - "Pause charging", without any option: an error for Gladys until the wallbox confirms
-  it, sent again meanwhile, kept in memory for 10 minutes at most while the broker or
-  the wallbox is away. "Pause request" says on the device where it stands. The wallbox
+  it, sent again meanwhile (4 times in all), kept in memory for 10 minutes at most while
+  the broker or the wallbox is away. "Pause request" says on the device where it stands,
+  from the press on. The wallbox
   stays paused for the next charges too, until another mode is chosen.
 - Mode (solar, normal) and maximum charging current, behind an option that is off
   by default, the current bounded by the configuration (6 to 32 A). Sent once, only to

@@ -284,8 +284,8 @@
   {
     "name": "value given to the first cable",
     "file": "src/app.js",
-    "from": "this.commands.value(portId(box.id, port), field, value, live);",
-    "to": "this.commands.value(portId(box.id, 1), field, value, live);"
+    "from": "this.commands.value(portId(box.id, port), field, value);",
+    "to": "this.commands.value(portId(box.id, 1), field, value);"
   },
   {
     "name": "hurry with refused credentials",
@@ -308,13 +308,13 @@
   {
     "name": "hung attempt never replaced",
     "file": "src/app.js",
-    "from": ": now - this.attempt.at >= TIMINGS.hurryAttempt;",
+    "from": ": now - at >= TIMINGS.patience[step];",
     "to": ": false;"
   },
   {
     "name": "attempt in progress replaced at once",
     "file": "src/app.js",
-    "from": ": now - this.attempt.at >= TIMINGS.hurryAttempt;",
+    "from": ": now - at >= TIMINGS.patience[step];",
     "to": ": true;"
   },
   {
@@ -362,8 +362,8 @@
   {
     "name": "mode of before the lost connection forgotten",
     "file": "src/app.js",
-    "from": "        box.last.set(key, value);\n",
-    "to": ""
+    "from": "        recall.lost();\n",
+    "to": "        recall.reset();\n"
   },
   {
     "name": "notes not said without a broker",
@@ -482,20 +482,20 @@
   {
     "name": "dead connection of a pause not cut",
     "file": "src/commands.js",
-    "from": "        pause.dead += 1;\n        this.link.cut();",
-    "to": "        pause.dead += 1;"
+    "from": "    this.slow += 1;\n    this.link.cut();",
+    "to": "    this.slow += 1;"
   },
   {
-    "name": "no patience for a slow broker",
+    "name": "no more time for a slow ping",
     "file": "src/commands.js",
-    "from": "TIMINGS.pong * 2 ** pause.dead",
-    "to": "TIMINGS.pong"
+    "from": "    this.slow += 1;\n",
+    "to": ""
   },
   {
     "name": "patience without a limit",
     "file": "src/commands.js",
-    "from": "Math.min(TIMINGS.pong * 2 ** pause.dead, TIMINGS.pongMax)",
-    "to": "TIMINGS.pong * 2 ** pause.dead"
+    "from": "Math.min(Math.max(step, 0), delays.length - 1)",
+    "to": "Math.max(step, 0)"
   },
   {
     "name": "pause without a ping said sent",
@@ -504,46 +504,46 @@
     "to": "      reached: true,"
   },
   {
-    "name": "silent wallbox given up",
+    "name": "tries kept for its return used up in the silence",
     "file": "src/commands.js",
-    "from": "      if (pause.signAt > pause.sentAt) {",
-    "to": "      if (true) {"
+    "from": "pause.left <= TIMINGS.pauseTriesKept && !heard",
+    "to": "false"
   },
   {
-    "name": "speaking wallbox never given up",
+    "name": "tries without an end",
     "file": "src/commands.js",
-    "from": "      if (pause.signAt > pause.sentAt) {",
-    "to": "      if (false) {"
+    "from": "    pause.left -= 1;\n",
+    "to": ""
   },
   {
-    "name": "silent wallbox at the quick pace",
+    "name": "all the tries wait for the wallbox",
     "file": "src/commands.js",
-    "from": "pause.away ? TIMINGS.pauseAway : wait",
-    "to": "wait"
+    "from": "pause.left <= TIMINGS.pauseTriesKept && !heard",
+    "to": "!heard"
   },
   {
     "name": "return of the wallbox not seen",
     "file": "src/commands.js",
-    "from": "      if (!back) {\n        continue;",
-    "to": "      if (true) {\n        continue;"
+    "from": "if (!first && !pause.due) {",
+    "to": "if (true) {"
   },
   {
     "name": "first word is always a return",
     "file": "src/commands.js",
-    "from": "!answer && since >= TIMINGS.crossing",
+    "from": "(!answer && since >= TIMINGS.crossing)",
     "to": "!answer"
   },
   {
     "name": "same mode again cancels the pause",
     "file": "src/commands.js",
-    "from": "const changed = pause.known !== undefined && mode !== pause.known;",
+    "from": "const changed = pause.modes.length > 0 && !pause.modes.includes(value);",
     "to": "const changed = true;"
   },
   {
     "name": "unknown mode is a change",
     "file": "src/commands.js",
-    "from": "const changed = pause.known !== undefined && mode !== pause.known;",
-    "to": "const changed = mode !== pause.known;"
+    "from": "const changed = pause.modes.length > 0 && !pause.modes.includes(value);",
+    "to": "const changed = !pause.modes.includes(value);"
   },
   {
     "name": "crossing ends the pause",
@@ -566,38 +566,38 @@
   {
     "name": "pause shown at the press is a reference",
     "file": "src/commands.js",
-    "from": "known: isChoice(mode) ? mode : undefined,",
-    "to": "known: mode,"
+    "from": "modes: this.link.maybe(id, 'mode').filter(isChoice),",
+    "to": "modes: this.link.maybe(id, 'mode'),"
   },
   {
     "name": "load balancing is a choice",
     "file": "src/commands.js",
-    "from": "    if (!isChoice(mode)) {\n      return;\n    }\n",
+    "from": "    if (!isChoice(value)) {\n      return;\n    }\n",
     "to": ""
   },
   {
     "name": "our earlier mode ends the pause",
     "file": "src/commands.js",
-    "from": "    if (mode === pause.ours) {",
+    "from": "    if (pause && ours) {",
     "to": "    if (false) {"
   },
   {
     "name": "pause follows the next vehicle",
     "file": "src/commands.js",
-    "from": "} else if (pause.vehicle || (pause.vehicle === undefined && pause.sentAt === undefined)) {",
-    "to": "} else if (false) {"
+    "from": "const left = value === STATE.IDLE && pause.vehicle;",
+    "to": "const left = false;"
   },
   {
     "name": "no vehicle at the press ends the pause",
     "file": "src/commands.js",
-    "from": "} else if (pause.vehicle || (pause.vehicle === undefined && pause.sentAt === undefined)) {",
-    "to": "} else {"
+    "from": "const left = value === STATE.IDLE && pause.vehicle;",
+    "to": "const left = value === STATE.IDLE;"
   },
   {
-    "name": "first state read ends a pause already sent",
+    "name": "nothing known is a vehicle",
     "file": "src/commands.js",
-    "from": "(pause.vehicle === undefined && pause.sentAt === undefined)",
-    "to": "pause.vehicle === undefined"
+    "from": "vehicle: states.length > 0 && !states.includes(STATE.IDLE)",
+    "to": "vehicle: !states.includes(STATE.IDLE)"
   },
   {
     "name": "retained pause confirms",
@@ -620,8 +620,8 @@
   {
     "name": "success of our earlier mode confirms the pause",
     "file": "src/commands.js",
-    "from": "} else if (!pause.before && ",
-    "to": "} else if ("
+    "from": "!(pause.left === TIMINGS.pauseTries - 1 && this.echo.has(pause.id)) &&",
+    "to": "true &&"
   },
   {
     "name": "error of one cable given to the other",
@@ -650,8 +650,8 @@
   {
     "name": "pause waits for ever for the values kept",
     "file": "src/commands.js",
-    "from": "() => release(true), TIMINGS.settle",
-    "to": "() => release(false), TIMINGS.settle"
+    "from": "setTimeout(() => release(true), left)",
+    "to": "setTimeout(() => release(false), left)"
   },
   {
     "name": "broken connection without a new one",
@@ -662,20 +662,20 @@
   {
     "name": "no connection asked at the press",
     "file": "src/commands.js",
-    "from": "      this.timers.clearTimeout(pause.timer);\n      this.link.hurry();\n      return;",
-    "to": "      this.timers.clearTimeout(pause.timer);\n      return;"
+    "from": "      pause.offline = true;\n      this.link.hurry();\n",
+    "to": "      pause.offline = true;\n"
   },
   {
     "name": "pause never expires",
     "file": "src/commands.js",
-    "from": "() => this.end(pause, pause.reached ? OUTCOME.UNCONFIRMED : OUTCOME.EXPIRED),",
-    "to": "() => {},"
+    "from": "setTimeout(() => this.giveUp(pause), TIMINGS.pauseKept)",
+    "to": "setTimeout(() => {}, TIMINGS.pauseKept)"
   },
   {
     "name": "pause sent said never sent",
     "file": "src/commands.js",
-    "from": "pause.reached ? OUTCOME.UNCONFIRMED : OUTCOME.EXPIRED",
-    "to": "OUTCOME.EXPIRED"
+    "from": "this.end(pause, pause.reached ? sent : OUTCOME.EXPIRED);",
+    "to": "this.end(pause, OUTCOME.EXPIRED);"
   },
   {
     "name": "first press left without an answer",
@@ -768,16 +768,16 @@
     "to": ""
   },
   {
-    "name": "our earlier mode forgotten",
+    "name": "our earlier mode forgotten by a second press",
     "file": "src/commands.js",
-    "from": "      pause.ours = echo.value;\n",
-    "to": ""
+    "from": "    if (at - this.echo.get(id)?.at >= TIMINGS.commandEcho) {\n      this.echo.delete(id);\n    }\n",
+    "to": "    this.echo.delete(id);\n"
   },
   {
     "name": "pause never published again",
     "file": "src/commands.js",
-    "from": "    this.publishPause(pause);\n  }\n\n  /** Once Gladys",
-    "to": "  }\n\n  /** Once Gladys"
+    "from": "    if (!pause.due) {\n      this.publishPause(pause, this.patience());\n    }\n",
+    "to": ""
   },
   {
     "name": "answer to another command",
@@ -788,7 +788,187 @@
   {
     "name": "pause request not told",
     "file": "src/app.js",
-    "from": "    this.requests.set(platformId, REQUEST[outcome]);\n",
+    "from": "      ? this.publisher.now(featureId, { text })\n",
+    "to": "      ? Promise.resolve()\n"
+  },
+  {
+    "name": "same time for every slow attempt",
+    "file": "src/app.js",
+    "from": "        this.slowTries += 1;\n",
     "to": ""
+  },
+  {
+    "name": "longer though the network does not answer",
+    "file": "src/app.js",
+    "from": "const step = knocking ? 0 : ",
+    "to": "const step = "
+  },
+  {
+    "name": "slow attempts remembered after a connection",
+    "file": "src/app.js",
+    "from": "        this.failedAttempts = 0;\n        this.slowTries = 0;\n",
+    "to": "        this.failedAttempts = 0;\n"
+  },
+  {
+    "name": "broker that answers not told",
+    "file": "src/mqtt.js",
+    "from": "  tcp.once('connect', () => onKnock?.(false));\n",
+    "to": ""
+  },
+  {
+    "name": "silent network not told",
+    "file": "src/mqtt.js",
+    "from": "  } else {\n    onKnock?.(true);\n  }",
+    "to": "  }"
+  },
+  {
+    "name": "press not said on the device",
+    "file": "src/app.js",
+    "from": "    this.request(platformId, REQUEST[OUTCOME.KEPT]);\n",
+    "to": ""
+  },
+  {
+    "name": "result not waited for",
+    "file": "src/app.js",
+    "from": "    await this.shownToGladys(this.request(platformId, REQUEST[outcome]));\n",
+    "to": "    this.request(platformId, REQUEST[outcome]);\n"
+  },
+  {
+    "name": "slow Gladys waited for",
+    "file": "src/app.js",
+    "from": "await this.bounded(sending, TIMINGS.answerShown);",
+    "to": "await sending;"
+  },
+  {
+    "name": "timer left by a pause stopped",
+    "file": "src/app.js",
+    "from": "    if (!this.stopped) {\n      await this.bounded(sending",
+    "to": "    if (true) {\n      await this.bounded(sending"
+  },
+  {
+    "name": "refused press keeps the result of another",
+    "file": "src/app.js",
+    "from": "      await this.shownToGladys(this.request(platformId, REQUEST[OUTCOME.EXPIRED]));\n",
+    "to": ""
+  },
+  {
+    "name": "pause after its display",
+    "file": "src/app.js",
+    "from": "    const running = this.commands.pause(platformId);\n    this.request(platformId, REQUEST[OUTCOME.KEPT]);\n",
+    "to": "    await this.request(platformId, REQUEST[OUTCOME.KEPT]);\n    const running = this.commands.pause(platformId);\n"
+  },
+  {
+    "name": "request not taken is lost",
+    "file": "src/publisher.js",
+    "from": "      this.pending.set(featureId, { value, since });\n",
+    "to": ""
+  },
+  {
+    "name": "older request sent after the last one",
+    "file": "src/publisher.js",
+    "from": "      // Gladys gets the calls in order: what still waits is older.\n      this.pending.delete(featureId);\n",
+    "to": ""
+  },
+  {
+    "name": "answer to an earlier ping",
+    "file": "src/app.js",
+    "from": "      if (probe.ping <= this.pings.answered) {",
+    "to": "      if (true) {"
+  },
+  {
+    "name": "pause given up with a configuration that is not valid",
+    "file": "src/app.js",
+    "from": "Boolean(this.config.problem) || this.boxOf(id)",
+    "to": "this.boxOf(id)"
+  },
+  {
+    "name": "pause before the start said over",
+    "file": "src/app.js",
+    "from": "&& !this.requests.has(parsed.platformId)",
+    "to": ""
+  },
+  {
+    "name": "refusal without its subject",
+    "file": "src/app.js",
+    "from": "const text = CMD.about(kind, reason);",
+    "to": "const text = reason;"
+  },
+  {
+    "name": "one answer confirms two unknown cables",
+    "file": "src/commands.js",
+    "from": "(mode === undefined && alone)",
+    "to": "mode === undefined"
+  },
+  {
+    "name": "charge started again is paused again",
+    "file": "src/commands.js",
+    "from": "if (left || restarted) {",
+    "to": "if (left) {"
+  },
+  {
+    "name": "paused before the pause counts",
+    "file": "src/commands.js",
+    "from": "pause.paused ||= value === STATE.PAUSED && sent;",
+    "to": "pause.paused ||= value === STATE.PAUSED;"
+  },
+  {
+    "name": "pause kept by the broker ignored",
+    "file": "src/commands.js",
+    "from": "      } else if (sent) {\n",
+    "to": "      } else if (false) {\n"
+  },
+  {
+    "name": "values kept by the broker not read",
+    "file": "src/commands.js",
+    "from": "      if (value !== undefined) {\n        this.duringPause",
+    "to": "      if (false) {\n        this.duringPause"
+  },
+  {
+    "name": "tries used up on a broker that does not answer",
+    "file": "src/commands.js",
+    "from": "    this.link.probe(this.patience()).then((answer) => {\n      if (answer === 'dead') {\n        this.dead();\n      } else if (answer === 'ok') {",
+    "to": "    this.link.probe(0).then((answer) => {\n      {"
+  },
+  {
+    "name": "used up pause asks for a connection",
+    "file": "src/commands.js",
+    "from": "      if (pause.left === 0) {\n        this.giveUp(pause);\n      } else {\n        Object",
+    "to": "      {\n        Object"
+  },
+  {
+    "name": "old values of the broker believed",
+    "file": "src/recall.js",
+    "from": "    return proven ? value : undefined;",
+    "to": "    return value;"
+  },
+  {
+    "name": "same counter proves nothing",
+    "file": "src/recall.js",
+    "from": "(now === before && now !== undefined && !this.lastSeen.has(`${field}:${value}`))",
+    "to": "false"
+  },
+  {
+    "name": "same counter always proves",
+    "file": "src/recall.js",
+    "from": "!this.lastSeen.has(`${field}:${value}`)",
+    "to": "true"
+  },
+  {
+    "name": "missing counter is a proof",
+    "file": "src/recall.js",
+    "from": "      now > before ||\n",
+    "to": "      now === undefined ||\n      now > before ||\n"
+  },
+  {
+    "name": "value kept in doubt is the reference",
+    "file": "src/recall.js",
+    "from": "[this.last[field], this.kept[field]]",
+    "to": "[this.kept[field]]"
+  },
+  {
+    "name": "return just after a try waits for the slow pace",
+    "file": "src/commands.js",
+    "from": "pause.step = missed ? 0 : 1;\n      this.arm(\n        pause,\n        missed ? TIMINGS.settle : Math.max(TIMINGS.settle, TIMINGS.pauseRetry[0] - since),\n      );",
+    "to": "if (missed) {\n        pause.step = 0;\n        this.arm(pause, TIMINGS.settle);\n      }"
   }
 ]

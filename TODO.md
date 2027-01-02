@@ -37,18 +37,38 @@ Handoff document: what is done, what was decided, what comes next.
   chosen: said in the docs and in the manifest. Confirmed by a live `mode` 3 or by
   `commandresult/set_mode/success` (with 3 shown, or no mode known), received after it
   was sent. Silence is never a success, even with 3 already shown.
-- **A pause in progress** is kept 10 min at most, in memory only (decided after review
-  r1: no replay after a restart). Wallbox heard: tries at 0, 5, 15, 30 s, then given up.
-  Wallbox silent: every 30 s, and 1 s after it is heard again. Broker gone: a connection
-  every second (never with refused credentials), then the values it kept are read, 1 s at
-  most, before the pause leaves.
+- **A pause in progress** is kept 10 min at most, **in memory only**. This is an exception
+  to the rule of our modules (a stop kept in /data), confirmed after reviews r1 and r2:
+  the press already gave an error to Gladys, the risk is a charge that goes on, and a
+  replay after a restart would not know what was chosen meanwhile. Condition: the device
+  never keeps an old `done` (see "Pause request").
+- **4 tries at most per request**, whatever the wallbox and the broker publish. The first
+  two leave anyway (press, 5 s later or the return of the broker); the last two wait until
+  the wallbox was heard after the try before. So 0, 5, 15, 30 s with a wallbox that speaks;
+  1 s then 6 s after the return of one that was away. Given up 15 s after the fourth. 3
+  would be enough for the scenarios of the reviews (away 7 s or 75 s, broker dead or
+  killed), but would leave a single message at the return of the wallbox, lost if it takes
+  more than a second to subscribe: the fourth is that second chance.
+- **Broker gone**: a connection every second (never with refused credentials), then a ping
+  must be answered and the values kept are read, 1 s at most, before the pause leaves. An
+  attempt gets 4 s while nothing answers at the network level; a broker that is there but
+  slow (CONNACK, or first ping) gets 4, 8 then 10 s.
 - **What cancels it**: solar or normal chosen in Gladys (even if that mode cannot leave),
-  a mode that differs from the one known at the press (live, or kept by the broker at the
-  reconnection), the vehicle leaving. The same mode published again is not a choice. "Pause"
-  known at the press is out of date: the first mode read then is the reference. A mode
-  read within 2 s of the last try is taken for an earlier one.
-- **"Pause request"** (text, `pause-request`): a pause given up must show on the device,
-  a scene can use it. In progress when the integration stopped: closed at the next start.
+  a mode that differs from those possible at the press, the vehicle leaving, a live
+  `state` 3 after a live `state` 4 seen since the pause left. The same mode published again
+  is not a choice. "Pause" known at the press is out of date: the first mode read then is
+  the reference; "pause" kept by the broker after a try is the new reference. A mode read
+  within 2 s of the last try is taken for an earlier one.
+- **Values kept by the broker** (`src/recall.js`): Mosquitto killed comes back with values
+  up to 30 min old. They cancel a pause only if the `wh_total` kept is above the last one
+  known, or equal and that mode or state was not seen with it. Otherwise, or without the
+  counter, the pause leaves. A live value needs no proof.
+- **Order not decidable**: a mode changed on the wallbox before the press, while it or the
+  broker was away, is taken for a later choice. Said in the docs.
+- **"Pause request"** (text, `pause-request`): sent at the press (`waiting`), then at each
+  change, outside the grouped sending; the result before the answer to Gladys, for 1 s at
+  most (3.2 + 1 s, the core waits 5 s). The pause itself leaves first. In progress when the
+  integration stopped: closed at the next start. A refused press says `expired`.
 - **QoS 0 + PINGREQ**: mqtt.js publishes QoS 1 again by itself after a reconnection.
   Mode and current: a ping first (1 s), nothing published without its answer; a second
   ping after them; not answered when Gladys is, the connection is reset (RST, under TLS
@@ -78,7 +98,7 @@ Handoff document: what is done, what was decided, what comes next.
   was found; trademark mention everywhere.
 - **Manifest**: no `countries` (sold in several), no `keywords`.
 - **Sandbox** (2027-01-01): `gi install`, RUNNING, no broker configured there.
-- **Mutants**: 132, all killed. Left out as equivalent: `answer !== 'ok'` in `Commands.set` (the
+- **Mutants**: 162, all killed. Left out as equivalent: `answer !== 'ok'` in `Commands.set` (the
   connection is already cut, or gone: `link.send` refuses too) and the order of the two ends in
   `stop()`.
 - **Workflows** of the template left as they are. `ws` 8.23.4 in the lock.
@@ -89,8 +109,11 @@ Handoff document: what is done, what was decided, what comes next.
       If not, a pause of a wallbox already paused is never confirmed.
 - [ ] What it publishes again after its own reconnection to the broker.
 - [ ] Does it always publish `mode` when it is changed on the wallbox? A live `state` 4 is
-      not taken for the effect of a pause, nor a `state` 3 for a later choice: without
-      `mode`, a charge started again there is paused again (4 tries at most).
+      not a confirmation of a pause. Without `mode` nor `state` 4, a charge started again
+      there is paused again (4 tries at most in all). In solar mode, a `state` 4 for lack
+      of sun then 3, while a pause is not taken, would end that pause.
+- [ ] How long after its first publication does it subscribe to the commands? The pause
+      leaves 1 s after, then 5 s later.
 - [ ] Does it accept two commands a few milliseconds apart (mode and current)?
 - [ ] How often an idle wallbox publishes; `session_time` while paused.
 - [ ] Is `user_amp` ever outside 6 to 32, or above the limit of the installer?

@@ -88,27 +88,41 @@ option.
 - **Confirmation.** The pause succeeds only when the wallbox says so after the
   request: its mode becomes "pause", or it answers the command. Otherwise, after about
   3 s, it is an error for Gladys, and the integration keeps trying.
-- **Wallbox there, but no confirmation**: sent again after 5, 15 and 30 s, then given
-  up.
-- **Wallbox away from the broker** (its Wi-Fi is down, for example): sent again every
-  30 s, and about one second after its return.
+- **Four tries at most** for one request, whatever the wallbox and the broker do. The
+  first two leave anyway: at the press, then 5 s later. The last two wait until the
+  wallbox has published something since the try before. In practice:
+  - wallbox there, but no confirmation: sent again after 5, 15 and 30 s, then given up
+    15 s later (a little later if it seldom publishes);
+  - wallbox away from the broker (its Wi-Fi is down, for example): sent again about one
+    second after its return (up to 5 s if a try had just left), then 5 s later.
 - **Broker unreachable**: a connection is tried every second, and the pause leaves
-  about one second after its return.
+  about one second after its return. A broker slow to answer gets 4, then 8, then 10 s
+  per attempt. Once two tries were used, the pause also waits for the wallbox.
 - The request is kept for **10 minutes at most, in memory**: it is lost if the
   integration restarts.
 - It is cancelled if you then choose the solar or normal mode in Gladys, if the
   wallbox announces a change of mode (the same mode announced again does not count,
-  nor a mode announced less than 2 s after the pause was sent), or if the vehicle is
-  unplugged.
+  nor a mode announced less than 2 s after the pause was sent), if the charge resumes
+  after it was seen paused, or if the vehicle is unplugged.
+- **When the broker comes back**, a mode or a departure it kept in memory also cancels
+  the pause, unless it may have lost its latest values (broker killed, power cut). The
+  integration checks that with the total energy counter; in doubt, the pause leaves.
+- **Limit**: if the mode was changed on the wallbox just **before** the press, while the
+  wallbox or the broker was away, that change is taken for a choice made after it, and
+  the pause is cancelled. Check "Pause request" after a press during an outage.
+- If the wallbox announces neither its mode, nor that it is paused then charging, a
+  charge started again there may be paused again, within the four tries.
 - It is refused in two cases: the broker settings are missing or not valid, or the
   base topic of the wallbox was removed from the configuration. If the broker refuses
   the password, it does not leave until you have corrected it.
 
 **Where to see the result.** In the status of the integration, and on the device, in
-"Pause request": `waiting` (not received by the broker yet), `sent` (sent, not
-confirmed), `done` (confirmed), `unconfirmed` (given up, never confirmed), `expired`
-(given up, never sent), `refused` (error of the wallbox), `cancelled`. Gladys itself
-says less:
+"Pause request": `waiting` (from the press, not received by the broker yet), `sent`
+(received by the broker, not confirmed), `done` (confirmed), `unconfirmed` (given up,
+never confirmed), `expired` (given up or refused, without a proof that the broker got
+it), `refused` (error of the wallbox), `cancelled`. The result is written there before
+Gladys gets its answer, unless Gladys takes more than a second to save it: a scene can
+read it right after the pause. Gladys itself says less:
 
 - dashboard, Gladys 5.3.4 or later: a message that the command failed and that the
   device may be unreachable, the same for every cause, even if the pause will still be
@@ -182,7 +196,8 @@ right. After replacing the wallbox, press **Accept the held index** twice (at le
 - "nothing from a Silla Prism": check MQTT in the Silla app, the base topic, and the
   access rights of the user on the broker.
 - "it refuses to let this user read the base topic": correct its access rights on the
-  broker.
+  broker. Mosquitto does not say so: it accepts the subscription and delivers nothing,
+  the status is then "nothing from a Silla Prism".
 - "MQTT broker unreachable": tried again every 10 s, then every minute; every second
   while a pause waits.
 - "The MQTT broker refused the connection": stopped, these credentials are not
@@ -192,7 +207,8 @@ right. After replacing the wallbox, press **Accept the held index** twice (at le
 - "/data could not be read": only the total energy waits.
 
 The result of an unconfirmed command stays in the status for an hour, after the rest,
-even without a broker. With several wallboxes, "wallbox 2" is the second one in the
+even without a broker. It starts with what it is about: "Pause:", "Mode:" or "Maximum
+current:". With several wallboxes, "wallbox 2" is the second one in the
 list of base topics.
 
 ## Known limits

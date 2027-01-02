@@ -36,6 +36,13 @@ const pause = (t, options) => command(t, 'pause-charging', 1, options);
 /** What the device says of the pause. */
 const request = (t, port) => statesOf(t.gladys, F('pause-request', 'prism', port)).at(-1);
 const both = () => [createdDevice(), createdDevice({ port: 2 })];
+/** The wallbox publishes a value every second, for `ms`. */
+async function chatter(t, ms, values = () => ({ '1/volt': '230.5' })) {
+  for (let i = 0; i < ms; i += SECOND) {
+    await t.clock.advance(SECOND);
+    await says(t, values());
+  }
+}
 /** The broker goes away. */
 async function lose(t) {
   t.mqtt.last.close();
@@ -87,20 +94,26 @@ test('pause not confirmed by a wallbox that speaks: an error, 3 more tries, then
   await t.clock.advance(2300);
   assert.match(run.error, /not confirmed by the wallbox yet/);
   assert.match(statusText(t.gladys), /Pause: sent, not confirmed by the wallbox yet/);
-  await t.clock.advance(SECOND);
   assert.equal(request(t), 'sent');
+  await t.clock.advance(1500);
   assert.equal(published(t).length, 1);
-  await t.clock.advance(SECOND);
+  await chatter(t, SECOND);
   assert.equal(published(t).length, 2, 'after 5 s');
-  await t.clock.advance(10 * SECOND);
+  await chatter(t, 9 * SECOND);
+  assert.equal(published(t).length, 2);
+  await chatter(t, SECOND);
   assert.equal(published(t).length, 3, 'after 15 s');
-  await t.clock.advance(15 * SECOND);
+  await chatter(t, 14 * SECOND);
+  assert.equal(published(t).length, 3);
+  await chatter(t, SECOND);
   assert.equal(published(t).length, 4, 'after 30 s');
-  await says(t, { '1/volt': '232.0' });
-  await t.clock.advance(10 * MINUTE);
-  assert.equal(published(t).length, 4);
+  await chatter(t, 14 * SECOND);
+  assert.equal(request(t), 'sent');
+  await chatter(t, MINUTE);
   assert.match(statusText(t.gladys), /given up, sent but never confirmed by the wallbox/);
   assert.equal(request(t), 'unconfirmed');
+  await chatter(t, 10 * MINUTE);
+  assert.equal(published(t).length, 4);
   assert.equal(t.mqtt.clients.length, 1, 'the broker answers: the connection is kept');
 });
 
@@ -161,10 +174,10 @@ test('pause: an error of the wallbox is an error, tried again, and said at the e
   await says(t, ERROR);
   await t.clock.advance(3300);
   assert.match(run.error, /answered with an error: tried again/);
-  await t.clock.advance(27 * SECOND);
+  await chatter(t, 27 * SECOND);
   assert.equal(published(t).length, 4);
   await says(t, ERROR);
-  await t.clock.advance(MINUTE);
+  await chatter(t, MINUTE);
   assert.equal(published(t).length, 4);
   assert.match(statusText(t.gladys), /Pause: given up, the wallbox answered with an error/);
   assert.equal(request(t), 'refused');
@@ -190,33 +203,124 @@ test('pause, the wallbox away: the same mode at its return is not a choice, the 
   assert.doesNotMatch(statusText(t.gladys), /Pause/);
 });
 
-test('pause, the wallbox away for minutes: every 30 s, at once at its return, 4 tries again', async () => {
+test('pause, the wallbox away for minutes: two tries kept for its return, 1 s and 6 s after', async () => {
   const t = await setup({ live: true });
   pause(t);
-  await t.clock.advance(44 * SECOND);
-  assert.equal(published(t).length, 4);
-  await t.clock.advance(4 * MINUTE + 10 * SECOND);
-  assert.equal(published(t).length, 4 + 9);
+  await t.clock.advance(5 * MINUTE);
+  assert.equal(published(t).length, 2, 'at the press and 5 s later');
   await says(t, { '1/volt': '230.0' });
-  await t.clock.advance(1100);
-  assert.equal(published(t).length, 14);
+  await t.clock.advance(900);
+  assert.equal(published(t).length, 2, 'the rest of its values first');
+  await t.clock.advance(200);
+  assert.equal(published(t).length, 3);
   await says(t, { '1/volt': '231.0' });
+  await t.clock.advance(4800);
+  assert.equal(published(t).length, 3);
+  await t.clock.advance(200);
+  assert.equal(published(t).length, 4, 'the quick pace of a wallbox that is there');
+  await chatter(t, 5 * MINUTE);
+  assert.equal(published(t).length, 4);
+});
+
+test('pause, the wallbox back just after a try: the next one 5 s after that try', async () => {
+  const t = await setup({ live: true });
+  pause(t);
+  await t.clock.advance(6500);
+  assert.equal(published(t).length, 2);
+  await says(t, { '1/volt': '230.0', '1/mode': '2' });
+  await t.clock.advance(3400);
+  assert.equal(published(t).length, 2, 'it may have got the last one');
+  await t.clock.advance(200);
+  assert.equal(published(t).length, 3, 'not at 15 s');
+});
+
+test('pause of a wallbox heard once a minute, that confirms nothing: 4 tries, whatever it does', async () => {
+  const t = await setup({ live: true });
+  pause(t);
+  for (let i = 1; i <= 12; i += 1) {
+    await t.clock.advance(50 * SECOND);
+    await says(t, { '1/session_time': String(60 * i) });
+    await t.clock.advance(10 * SECOND);
+    assert.ok(published(t).length <= 4, `${published(t).length} tries after ${i} min`);
+  }
+  assert.equal(published(t).length, 4);
+  assert.equal(request(t), 'unconfirmed');
+});
+
+test('pause: 4 tries at most whatever the broker does', async () => {
+  const t = await setup({ live: true });
+  pause(t);
+  for (let i = 0; i < 20; i += 1) {
+    // It cuts the connection of a client that publishes (access rules of some brokers).
+    await lose(t);
+    await t.clock.advance(1100);
+    await openBroker(t, { live: true });
+    await t.clock.advance(1100);
+  }
+  assert.equal(published(t).length, 4);
+  assert.equal(request(t), 'unconfirmed');
+});
+
+test('a charge started again after the pause was seen is never paused again', async () => {
+  const t = await setup({ live: true });
+  pause(t);
+  await t.clock.advance(SECOND);
+  await says(t, { '1/state': '4' });
+  await t.clock.advance(SECOND);
+  await says(t, { '1/state': '3' });
+  await chatter(t, 9 * MINUTE);
+  assert.equal(published(t).length, 1);
+  assert.equal(request(t), 'cancelled');
+  assert.match(statusText(t.gladys), /the charge was started again/);
+  // "Paused" from before the pause, as shown by a wallbox back from elsewhere, is no proof.
+  const u = await setup({ snapshot: { ...SNAPSHOT, '1/state': '4', '1/mode': '3' }, live: true });
+  pause(u);
+  await u.clock.advance(3 * SECOND);
+  await says(u, { '1/state': '3' });
+  await u.clock.advance(1100);
+  assert.equal(published(u).length, 2);
+});
+
+test('"paused" read before the pause leaves, or no vehicle when nothing was known: no end', async () => {
+  const t = await setup({ live: true });
+  await lose(t);
+  pause(t);
+  await openBroker(t, { snapshot: { '1/mode': '2' } });
+  await says(t, { '1/state': '4' });
+  await t.clock.advance(1100);
+  assert.equal(published(t).length, 1);
+  await says(t, { '1/state': '3' });
   await t.clock.advance(5 * SECOND);
-  assert.equal(published(t).length, 15, 'the quick pace of a wallbox that is there');
+  assert.equal(published(t).length, 2);
+  const u = await setup({ snapshot: {} });
+  pause(u);
+  await says(u, { '1/state': '1' });
+  await u.clock.advance(5100);
+  assert.equal(published(u).length, 2);
+});
+
+test('pause: the connection lost after the last try, given up at once, without a quick try', async () => {
+  const t = await setup({ live: true });
+  pause(t);
+  await chatter(t, 31 * SECOND);
+  assert.equal(published(t).length, 4);
+  await lose(t);
+  await settle();
+  assert.equal(request(t), 'unconfirmed');
+  assert.equal(t.mqtt.clients.length, 1);
 });
 
 test('pause, the wallbox never back: over 10 minutes after the press', async () => {
   const t = await setup({ live: true });
   pause(t);
   await t.clock.advance(9 * MINUTE + 50 * SECOND);
-  const count = published(t).length;
-  assert.ok(count <= 23, `${count} tries`);
+  assert.equal(published(t).length, 2);
   assert.equal(request(t), 'sent');
   await t.clock.advance(11 * SECOND);
   assert.equal(request(t), 'unconfirmed');
   await says(t, { '1/volt': '230.0' });
   await t.clock.advance(HOUR);
-  assert.ok(published(t).length <= count + 1);
+  assert.equal(published(t).length, 2);
 });
 
 test('pause, the vehicle gone when the wallbox comes back: not sent for the next one', async () => {
@@ -365,7 +469,7 @@ test('a mode chosen in Gladys after the pause ends it, sent or not', async () =>
   pause(t);
   const refused = command(t, 'set-mode', 'solar');
   await settle();
-  assert.match(refused.error, /Nothing sent/);
+  assert.match(refused.error, /Mode: nothing sent/);
   await openBroker(t, { live: true });
   await t.clock.advance(MINUTE);
   assert.equal(published(t).length, 2);
@@ -445,24 +549,68 @@ test('pause: an attempt without any answer is replaced after 4 s, not before', a
   const t = await setup({ live: true });
   await lose(t);
   pause(t);
-  await t.clock.advance(3500);
-  assert.equal(t.mqtt.clients.length, 2);
-  await t.clock.advance(1000);
-  assert.equal(t.mqtt.clients.length, 3);
-  assert.equal(t.mqtt.clients[1].ended, true);
+  // The machine of the broker never answers: no longer wait for the next ones.
+  for (let i = 1; i <= 4; i += 1) {
+    t.mqtt.last.options.onKnock(true);
+    await t.clock.advance(3900);
+    assert.equal(t.mqtt.clients.length, i + 1);
+    await t.clock.advance(1000 / 10 + 5);
+    assert.equal(t.mqtt.clients.length, i + 2);
+  }
 });
+
+test('pause: a slow attempt does not make the next ones longer if nothing answers any more', async () => {
+  const t = await setup({ live: true });
+  await lose(t);
+  pause(t);
+  await t.clock.advance(4100);
+  assert.equal(t.mqtt.clients.length, 3);
+  t.mqtt.last.options.onKnock(true);
+  await t.clock.advance(4100);
+  assert.equal(t.mqtt.clients.length, 4, '4 s, not 8');
+});
+
+for (const [seconds, within] of [
+  [5, 11],
+  [8, 22],
+]) {
+  test(`pause, a broker that accepts a connection in ${seconds} s only: sent all the same`, async () => {
+    const t = await setup({ live: true });
+    await lose(t);
+    pause(t);
+    for (let i = 0; i < 60 && published(t).length === 0; i += 1) {
+      const client = t.mqtt.last;
+      if (client.since === undefined) {
+        client.since = i;
+        client.options.onKnock(true);
+        client.options.onKnock(false);
+      }
+      if (i - client.since === seconds) {
+        await openBroker(t);
+      }
+      await t.clock.advance(SECOND);
+    }
+    assert.deepEqual(published(t), [PAUSED]);
+    assert.ok(t.clock.elapsed < within * SECOND, `after ${Math.round(t.clock.elapsed)} ms`);
+    // 4 s again after a connection.
+    await lose(t);
+    const count = t.mqtt.clients.length;
+    await t.clock.advance(4100);
+    assert.equal(t.mqtt.clients.length, count + 1);
+  });
+}
 
 test('pause never sent: given up after 10 minutes, said without a broker, not sent later', async () => {
   const t = await setup({ open: false });
   // Given up in the middle of an attempt, not at the end of one.
   await t.clock.advance(2500);
   pause(t);
-  await t.clock.advance(10 * MINUTE + 10);
+  await t.clock.advance(10 * MINUTE - 500);
   const count = t.mqtt.clients.length;
-  await t.clock.advance(2 * SECOND);
+  await t.clock.advance(2500);
   assert.match(statusText(t.gladys), /stayed out of reach for 10 minutes/);
   assert.equal(request(t), 'expired');
-  await t.clock.advance(5 * SECOND);
+  await t.clock.advance(20 * SECOND);
   assert.equal(t.mqtt.clients.length, count, 'no quick try any more');
   await openBroker(t, { live: true });
   await t.clock.advance(MINUTE);
@@ -483,6 +631,154 @@ test('pause request while Gladys takes no state for 3 minutes, without a broker:
   await t.clock.advance(MINUTE);
   assert.equal(before, undefined);
   assert.equal(request(t), 'waiting');
+});
+
+// --- The pause request on the device -----------------------------------------------
+
+test('pause request: "waiting" at the press, the result before Gladys is answered', async () => {
+  const t = await setup({ live: true });
+  const seen = () => statesOf(t.gladys, F('pause-request'));
+  const first = pause(t);
+  await settle();
+  assert.deepEqual(seen(), ['waiting', 'sent'], 'without the clock moving');
+  await says(t, { '1/mode': '3' });
+  assert.ok(first.done);
+  assert.deepEqual(seen(), ['waiting', 'sent', 'done']);
+  // The next day: never the "done" of the day before.
+  await t.clock.advance(HOUR);
+  await says(t, { '1/mode': '2' });
+  const second = pause(t);
+  let read;
+  second.promise.then(() => {
+    read = request(t);
+  });
+  await t.clock.advance(3300);
+  assert.match(second.error, /not confirmed/);
+  assert.equal(read, 'sent');
+  // Two successes in a row: a scene sees the second one.
+  const third = pause(t);
+  await says(t, { '1/mode': '3' });
+  assert.ok(third.done && !third.error);
+  assert.deepEqual(seen().slice(-3), ['sent', 'waiting', 'done']);
+});
+
+test('pause request: a container stopped 0.5 s after the press leaves "waiting" or "sent"', async () => {
+  for (const [dead, expected] of [
+    [true, 'waiting'],
+    [false, 'sent'],
+  ]) {
+    const t = await setup({ live: true });
+    pause(t);
+    await says(t, { '1/mode': '3' });
+    t.mqtt.last.dead = dead;
+    pause(t);
+    await t.clock.advance(500);
+    await t.app.stop();
+    await settle();
+    assert.equal(request(t), expected);
+    assert.equal(t.clock.pending, 0);
+  }
+});
+
+test('pause request: a refused press does not leave the "done" of an earlier one', async () => {
+  const t = await setup({ live: true });
+  pause(t);
+  await says(t, { '1/mode': '3' });
+  assert.equal(request(t), 'done');
+  await t.gladys.fake.configUpdated({ ...CONFIG, base_topics: 'other' });
+  await settle();
+  const run = pause(t);
+  await settle();
+  assert.match(run.error, /Pause: nothing sent.*no longer in the configuration/);
+  assert.equal(request(t), 'expired');
+});
+
+test('pause request: the answer waits for Gladys to have the result; not once stopped', async () => {
+  const t = await setup({ live: true });
+  const publish = t.gladys.publishChangedStates.bind(t.gladys);
+  t.gladys.publishChangedStates = async (...args) => {
+    await new Promise((resolve) => t.clock.timers.setTimeout(resolve, 200));
+    return publish(...args);
+  };
+  const run = pause(t);
+  await t.clock.advance(SECOND);
+  await says(t, { '1/mode': '3' });
+  assert.equal(run.done, false);
+  let read;
+  run.promise.then(() => {
+    read = request(t);
+  });
+  await t.clock.advance(300);
+  assert.equal(read, 'done');
+  t.gladys.publishChangedStates = () => new Promise(() => {});
+  pause(t);
+  await t.app.stop();
+  await settle();
+  assert.equal(t.clock.pending, 0);
+});
+
+test('pause: a slow Gladys holds neither the pause nor the answer', async () => {
+  const t = await setup({ live: true });
+  t.gladys.publishChangedStates = () => new Promise(() => {});
+  const run = pause(t);
+  assert.deepEqual(published(t), [PAUSED], 'synchronous');
+  await t.clock.advance(4300);
+  assert.match(run.error, /not confirmed/, 'answered before the 5 s of Gladys');
+  assert.equal(published(t).length, 1);
+  await t.clock.advance(SECOND);
+  assert.equal(published(t).length, 2);
+});
+
+test('pause request: one that Gladys did not take never replaces a later one', async () => {
+  const t = await setup({ live: true });
+  const publish = t.gladys.publishChangedStates.bind(t.gladys);
+  let failing = true;
+  t.gladys.publishChangedStates = async (...args) => {
+    if (failing) throw new Error('busy');
+    return publish(...args);
+  };
+  pause(t);
+  await settle();
+  failing = false;
+  await says(t, { '1/mode': '3' });
+  await t.clock.advance(MINUTE);
+  assert.deepEqual(statesOf(t.gladys, F('pause-request')), ['done']);
+});
+
+test('pause pressed before the end of the start: waiting, not over', async () => {
+  const device = createdDevice();
+  device.features.find((f) => f.external_id === F('pause-request')).last_value_string = 'waiting';
+  let calls = 0;
+  const t = await setup({
+    devices: [device],
+    // The first call is the one of the SDK.
+    getConfig: async (original) => {
+      calls += 1;
+      if (calls === 2) throw new Error('timeout');
+      return original();
+    },
+  });
+  const run = pause(t);
+  await t.clock.advance(6 * SECOND);
+  assert.match(run.error, /not sent yet/);
+  assert.equal(request(t), 'waiting');
+  await openBroker(t);
+  assert.deepEqual(published(t), [PAUSED]);
+});
+
+test('a configuration that is not valid, saved during a pause: the pause waits for the next one', async () => {
+  const t = await setup({ live: true });
+  pause(t);
+  await settle();
+  await t.gladys.fake.configUpdated({ ...CONFIG, base_topics: 'prism/#' });
+  await settle();
+  assert.match(statusText(t.gladys), /base topic is not valid/);
+  assert.equal(request(t), 'sent', 'not given up');
+  await t.gladys.fake.configUpdated(CONFIG);
+  await settle();
+  await openBroker(t);
+  await t.clock.advance(1100);
+  assert.equal(published(t).length, 2);
 });
 
 test('pause at the return of the broker: what it kept is read first', async () => {
@@ -512,13 +808,78 @@ test('pause at the return of the broker: nothing kept, it leaves after 1 s', asy
   assert.deepEqual(published(t), [PAUSED]);
 });
 
-test('pause asked without anything known, the vehicle absent at the connection: not sent', async () => {
+test('pause asked without anything known, the vehicle absent at the connection: sent', async () => {
   const t = await setup({ open: false });
   pause(t);
   await t.clock.advance(MINUTE);
   await openBroker(t, { snapshot: { ...SNAPSHOT, '1/state': '1' } });
   await t.clock.advance(MINUTE);
-  assert.deepEqual(published(t), []);
+  assert.deepEqual(published(t), [PAUSED, PAUSED], 'as for a press once connected');
+});
+
+test('pause at the return of a broker that lost its memory: its old values end nothing', async () => {
+  const now = { '1/state': '3', '1/mode': '2', '1/wh_total': '719900' };
+  const back = async (kept, { total = '719800', first = {}, live = now } = {}) => {
+    const t = await setup({ snapshot: { ...SNAPSHOT, ...kept, ...first }, live: true });
+    await says(t, live);
+    await lose(t);
+    pause(t);
+    await t.clock.advance(3 * SECOND);
+    const snapshot = { ...SNAPSHOT, ...kept, '1/wh_total': total };
+    if (total === null) delete snapshot['1/wh_total'];
+    await openBroker(t, { snapshot });
+    await t.clock.advance(1100);
+    return { t, sent: published(t).length };
+  };
+  const state = { '1/state': '1' };
+  const mode = { '1/mode': '1' };
+  assert.equal((await back(state)).sent, 1, 'an old state');
+  assert.equal((await back(mode)).sent, 1, 'an old mode');
+  assert.equal((await back(state, { total: null })).sent, 1, 'without the counter');
+  // The same counter: this state was seen with it, it may be the one of before.
+  const still = { '1/state': '3', '1/mode': '2' };
+  assert.equal((await back(state, { live: still })).sent, 1);
+  assert.equal((await back(mode, { live: still })).sent, 1);
+  // Nothing lost: a real departure, a real choice.
+  const other = { first: { '1/state': '2', '1/mode': '2' } };
+  for (const total of ['719900', '720500']) {
+    assert.equal((await back(state, { ...other, total })).sent, 0, `state, ${total}`);
+    assert.equal((await back(mode, { ...other, total })).sent, 0, `mode, ${total}`);
+  }
+  // Published live, it always counts.
+  const { t } = await back(mode);
+  await t.clock.advance(2 * SECOND);
+  await says(t, { '1/mode': '1' });
+  assert.equal(request(t), 'cancelled');
+});
+
+test('pause after such a return: a value published again is not taken for a change', async () => {
+  const t = await setup({ snapshot: { ...SNAPSHOT, '1/mode': '1' }, live: true });
+  await says(t, { '1/mode': '2', '1/wh_total': '719900' });
+  await lose(t);
+  await openBroker(t, { snapshot: { ...SNAPSHOT, '1/mode': '1' } });
+  pause(t);
+  await t.clock.advance(7500);
+  await says(t, { '1/mode': '2' });
+  await t.clock.advance(1100);
+  assert.equal(published(t).length, 3);
+  assert.equal(request(t), 'sent');
+});
+
+test('"pause" kept by the broker after a cut: taken, so "normal" is then a later choice', async () => {
+  const t = await setup({ live: true });
+  pause(t);
+  await t.clock.advance(SECOND);
+  await lose(t);
+  await t.clock.advance(SECOND);
+  await openBroker(t, { snapshot: { ...SNAPSHOT, '1/mode': '3' } });
+  assert.equal(published(t).length, 2);
+  assert.equal(request(t), 'sent', 'no confirmation by itself');
+  await t.clock.advance(3 * SECOND);
+  await says(t, { '1/mode': '2' });
+  await chatter(t, MINUTE);
+  assert.equal(published(t).length, 2);
+  assert.equal(request(t), 'cancelled');
 });
 
 test('pause in memory only: not in /data, and a restart says on the device that it is over', async () => {
@@ -642,23 +1003,19 @@ test('pause on a dead connection: not sent for Gladys; a slow broker gets more t
   t.mqtt.last.dead = true;
   const run = pause(t);
   await t.clock.advance(1100);
-  t.mqtt.last.dead = true;
-  await openBroker(t);
-  // 1 s for what the broker keeps, then the ping of the pause.
-  await t.clock.advance(2800);
-  assert.equal(t.mqtt.clients.length, 2, '2 s this time');
-  await t.clock.advance(400);
-  assert.equal(t.mqtt.clients.length, 3);
+  // Connected, but no answer to the ping: nothing is published, no try is used up.
+  for (const [i, patience] of [4, 8, 10, 10].entries()) {
+    t.mqtt.last.dead = true;
+    await openBroker(t);
+    await t.clock.advance(patience * SECOND - 200);
+    assert.equal(t.mqtt.clients.length, i + 2);
+    await t.clock.advance(300);
+    assert.equal(t.mqtt.clients.length, i + 3, `after ${patience} s`);
+  }
   assert.match(run.error, /not sent yet/);
-  t.mqtt.last.dead = true;
+  assert.equal(published(t).length, 1);
   await openBroker(t);
-  await t.clock.advance(4800);
-  assert.equal(t.mqtt.clients.length, 3);
-  await t.clock.advance(300);
-  t.mqtt.last.dead = true;
-  await openBroker(t);
-  await t.clock.advance(5200);
-  assert.equal(t.mqtt.clients.length, 5, 'never more than 4 s');
+  assert.equal(published(t).length, 2);
 });
 
 test('pause whose connection breaks: a new one at once, sent again even minutes later', async () => {
@@ -1042,4 +1399,40 @@ test('two cables: an answer is read with the mode of the cable asked for', async
   const again = pause(t, { port: 2 });
   await says(t, SUCCESS);
   assert.ok(again.done && !again.error);
+});
+
+test('two cables of an unknown mode: one answer does not confirm both pauses', async () => {
+  const t = await setup({ devices: both(), snapshot: {}, live: true });
+  const one = pause(t);
+  const two = pause(t, { port: 2 });
+  await says(t, SUCCESS);
+  assert.ok(!one.done && !two.done);
+});
+
+test('"normal", then the pause pressed twice: the late effect of "normal" is no later choice', async () => {
+  const t = await setup({ config: ALLOWED, live: true });
+  await says(t, { '1/mode': '1' });
+  command(t, 'set-mode', 'normal');
+  await settle();
+  pause(t);
+  await t.clock.advance(500);
+  pause(t);
+  await t.clock.advance(2500);
+  await says(t, { '1/mode': '2' });
+  await t.clock.advance(3 * SECOND);
+  assert.deepEqual(published(t), [NORMAL, PAUSED, PAUSED, PAUSED]);
+});
+
+test('mode: the answer to an earlier ping is not the one to ours', async () => {
+  const t = await setup({ config: ALLOWED, live: true });
+  const client = t.mqtt.last;
+  client.dead = true;
+  // The keepalive of mqtt.js.
+  client.sendPing();
+  const run = command(t, 'set-mode', 'solar');
+  client.emit('packetreceive', { cmd: 'pingresp' });
+  await settle();
+  assert.deepEqual(published(t), []);
+  await t.clock.advance(1100);
+  assert.match(run.error, /nothing sent, the broker does not answer/);
 });

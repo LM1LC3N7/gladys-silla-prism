@@ -16,7 +16,8 @@ User documentation: [docs/en.md](docs/en.md) · [docs/fr.md](docs/fr.md).
 Gladys ⇄ SDK ⇄ src/handlers.js ⇄ src/app.js (PrismApp)
                                   ├─ src/mqtt.js       mqtt.js client over a guarded socket (packets bounded, reset)
                                   ├─ src/prism.js      topics, strict parser, devices, states (pure)
-                                  ├─ src/commands.js   the pause (kept 10 min in memory, sent again), the mode, the current
+                                  ├─ src/commands.js   the pause (kept 10 min in memory, 4 tries), the mode, the current
+                                  ├─ src/recall.js     is a value kept by the broker newer than the one known?
                                   ├─ src/meters.js     energy index behind src/guard.js, two-press acceptance
                                   ├─ src/identity.js   ids from the base topic, two-byte mark of refused credentials
                                   ├─ src/store.js      /data: mark, pause of the connection, meters (no secret)

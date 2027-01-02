@@ -329,3 +329,20 @@ test('transport: a stream closed by mqtt.js with such a command in it is reset t
     assert.equal(ends.pop(), abortive ? 'ECONNRESET' : 'FIN');
   }
 });
+
+test('transport: a network that does not answer is told from a broker that is there', async (t) => {
+  const server = net.createServer((sock) => sock.on('error', () => {}));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(closing(server));
+  for (const host of ['127.0.0.1', 'localhost']) {
+    const knocks = [];
+    const stream = guardedStream(
+      { host, port: server.address().port },
+      { onKnock: (knocking) => knocks.push(knocking) },
+    );
+    stream.on('error', () => {});
+    await waitFor(() => knocks.at(-1) === false, `open (${host})`);
+    assert.equal(knocks[0], true);
+    stream.destroy();
+  }
+});

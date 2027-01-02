@@ -36,6 +36,7 @@ index.js                          SDK wiring only (src/handlers.js, handlers bef
 src/handlers.js                   the SDK handlers -> PrismApp (also used by the tests)
 src/app.js                        broker connection, freshness, Discovery, status, send() (the only writer)
 src/commands.js                   pause, mode, current: confirmation, new tries, what cancels a pause
+src/recall.js                     is a mode or a state kept by the broker newer than the one known?
 src/prism.js                      topics, strict parser, buildDevice, statesOf (pure)
 src/mqtt.js                       mqtt.js over a guarded socket (PacketGuard, reset), MQTT 5 maximumPacketSize
 src/publisher.js                  states within 250/min, measurements 10 s apart (monotonic clock)
@@ -77,9 +78,10 @@ test/                             node --test, SDK fake Gladys, fake broker, vir
   together.
 - **User-facing text** is bilingual (English and French): action messages,
   manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
-- **The pause is never held back**: not by the option, /data, a value not read, a
-  silent wallbox nor another command. Kept 10 minutes in memory (never in /data) until
-  the wallbox confirms it. Never a `switch` or a writable binary.
+- **The pause is never held back**: not by the option, /data, a value not read, Gladys
+  nor another command; a silent wallbox gets the first two tries. Kept 10 minutes in
+  memory (never in /data) until the wallbox confirms it, 4 tries at most. Never a
+  `switch` or a writable binary.
 - **No success without a word of the wallbox received after the command.** Anything
   else is an error for Gladys, said in the status; a pause also on its device.
 - **Anything else is off by default** (`allow_commands`), bounded in
@@ -87,7 +89,8 @@ test/                             node --test, SDK fake Gladys, fake broker, vir
   the connection is reset if the broker does not acknowledge it. QoS 0 on purpose:
   mqtt.js publishes a QoS 1 message again after a reconnection.
 - **Freshness.** A retained value has no known age: it is held until the wallbox
-  publishes live, and never confirms a command.
+  publishes live, never confirms a command, and ends a pause only if `src/recall.js`
+  proves that the broker lost nothing.
 - **Privacy.** No base topic, user name, password nor text of the wallbox in a log
   or a status. `hello` (serial number) is not subscribed to.
 - **/data.** An unreadable /data is never written over nor taken for empty.
