@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-02
+
 ### Added
 
 - Silla Prism wallboxes read over the MQTT broker of the user (never tested with
@@ -29,4 +31,5 @@ the notes of the version's GitHub Release.
   something itself; a silent wallbox is shown unreachable.
 - A total energy that drops or jumps is held back until it is accepted.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-silla-prism/commits/main
+[Unreleased]: https://github.com/LM1LC3N7/gladys-silla-prism/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-silla-prism/releases/tag/v0.1.1

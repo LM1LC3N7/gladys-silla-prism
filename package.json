@@ -1,6 +1,6 @@
 {
   "name": "gladys-silla-prism",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Gladys Assistant external integration for the Silla Prism wallbox over the MQTT broker of the user: charge state, power, energy and grid, a pause button, and the mode and charging current with an option. Unofficial, not affiliated with Silla Industries.",
   "type": "module",
