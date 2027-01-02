@@ -119,3 +119,7 @@ Handoff document: what is done, what was decided, what comes next.
 - [ ] Is `user_amp` ever outside 6 to 32, or above the limit of the installer?
 - [ ] Topics of the second cable of a Prism DUO.
 - [ ] Error codes other than 0.
+
+## Next patch
+
+Next patch (silla-prism-r3): an old done can come back when its sending failed, keep the last text only (m2); a second press with an invalid configuration shows expired while the first pause waits (m3); the five missing tests, cable 1 memory used for cable 2 first (m4). To check on a real station: does it publish state again when it reconnects? If not, a retained state 1 can still cancel a pause after a broker crash (m1)
